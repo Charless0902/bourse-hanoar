@@ -1,0 +1,1602 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bourse de la Hanoar</title>
+<style>
+:root{
+  --bg:#0d0f13; --surface:#151920; --surface-2:#1b2028; --surface-3:#252b36; --border:#2c3340;
+  --text:#f0efec; --text-2:#c3c2b7; --muted:#8d919b;
+  --up:#2fc76a; --up-bg:rgba(47,199,106,.15); --down:#f26363; --down-bg:rgba(242,99,99,.15);
+  --accent:#3987e5; --accent-ink:#ffffff; --warn:#fab219; --gold:#f2c14e;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70;
+  --grid:rgba(255,255,255,.07); --shadow:0 14px 40px rgba(0,0,0,.45);
+  color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#f3f3f1; --surface:#ffffff; --surface-2:#f7f7f5; --surface-3:#ebeae6; --border:#dcdbd5;
+  --text:#111111; --text-2:#45443f; --muted:#6f6d67;
+  --up:#0b8a3e; --up-bg:rgba(11,138,62,.1); --down:#c93434; --down-bg:rgba(201,52,52,.09);
+  --accent:#2a78d6; --accent-ink:#ffffff; --warn:#b77900; --gold:#b98a10;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
+  --grid:rgba(0,0,0,.07); --shadow:0 14px 40px rgba(0,0,0,.14);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{font-size:clamp(15px, calc(0.55vw + 8px), 21px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.35;min-height:100vh}
+.num,.s-price,.s-chg,td.num{font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{margin:0;font-weight:700}
+h2{font-size:1.15rem}
+h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+.muted{color:var(--muted)}
+.hint{color:var(--muted);font-size:.85rem;margin:.4rem 0 0}
+
+/* ---------- Topbar ---------- */
+.topbar{display:flex;align-items:center;gap:.8rem 1.2rem;padding:.55rem 1rem;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:.6rem;min-width:0}
+.logo{width:2.3rem;height:2.3rem;border-radius:.55rem;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:800;letter-spacing:-.03em;flex:none}
+.brand-title{font-weight:800;font-size:1.05rem;white-space:nowrap}
+.brand-sub{font-size:.72rem;color:var(--muted);white-space:nowrap}
+.tabs{display:flex;gap:.25rem;flex-wrap:wrap}
+.tabs button{background:none;border:0;padding:.45rem .8rem;border-radius:.5rem;color:var(--text-2);cursor:pointer;font-weight:600}
+.tabs button:hover{background:var(--surface-2)}
+.tabs button.active{background:var(--surface-3);color:var(--text)}
+.top-actions{display:flex;align-items:center;gap:.45rem;margin-left:auto;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .65rem;border-radius:999px;background:var(--surface-3);font-weight:700;font-size:.85rem;white-space:nowrap}
+.badge.day3{background:var(--down-bg);color:var(--down)}
+.live{display:inline-flex;align-items:center;gap:.4rem;font-weight:700;font-size:.85rem;white-space:nowrap}
+.live .dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--muted)}
+.live.on .dot{background:var(--up);animation:pulse 1.4s infinite}
+.live.on{color:var(--up)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(47,199,106,.6)}70%{box-shadow:0 0 0 .5rem rgba(47,199,106,0)}100%{box-shadow:0 0 0 0 rgba(47,199,106,0)}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;background:var(--surface-3);border:1px solid var(--border);color:var(--text);padding:.45rem .85rem;border-radius:.55rem;cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{filter:brightness(1.12)}
+.btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
+.btn.buy{background:var(--up);border-color:transparent;color:#fff}
+.btn.sell{background:var(--down);border-color:transparent;color:#fff}
+.btn.danger{background:var(--down);border-color:transparent;color:#fff}
+.btn.ghost{background:transparent}
+.btn.small{padding:.25rem .55rem;font-size:.85rem}
+.btn.big{padding:.8rem 1rem;font-size:1.05rem;width:100%}
+.btn.icon{padding:.45rem .6rem}
+select.input,input.input,textarea.input,.sel{background:var(--surface-2);border:1px solid var(--border);border-radius:.5rem;padding:.45rem .6rem;min-width:0}
+.sel{padding:.4rem .5rem}
+
+/* ---------- Ticker ---------- */
+.ticker{overflow:hidden;background:var(--surface-2);border-bottom:1px solid var(--border);height:2.5rem;display:flex;align-items:center;white-space:nowrap}
+.ticker-track{display:inline-flex;animation:tick 70s linear infinite;will-change:transform}
+.ticker:hover .ticker-track{animation-play-state:paused}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.tk{padding:0 1.5rem;font-weight:600;font-variant-numeric:tabular-nums;border-right:1px solid var(--border)}
+.tk b{margin-right:.45rem}
+.tk .p{margin-right:.45rem}
+
+.passive-bar{background:var(--warn);color:#111;padding:.5rem 1rem;display:flex;gap:1rem;align-items:center;justify-content:center;font-weight:600;flex-wrap:wrap}
+.passive-bar[hidden]{display:none}
+
+main{padding:1rem}
+.view[hidden]{display:none}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:.9rem;padding:1rem}
+.card > h3{margin-bottom:.6rem}
+
+/* ---------- Market ---------- */
+.market{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:1rem;align-items:start}
+.mk-left{display:flex;flex-direction:column;gap:1rem;min-width:0}
+.chart-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap}
+.ch-name{font-size:1.7rem;font-weight:800;line-height:1.1}
+.ch-sub{color:var(--muted);font-size:.85rem;margin-top:.15rem}
+.ch-price{text-align:right}
+.ch-price .big{font-size:2.3rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.ch-price .chg{font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
+.chart-tools{display:flex;justify-content:space-between;align-items:center;margin:.6rem 0 .2rem;gap:.5rem;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--border);border-radius:.55rem;padding:.15rem}
+.seg button{background:none;border:0;padding:.3rem .7rem;border-radius:.4rem;cursor:pointer;color:var(--text-2);font-weight:600;font-size:.85rem}
+.seg button.on{background:var(--surface-3);color:var(--text)}
+.big-chart{position:relative;height:clamp(15rem,40vh,32rem)}
+.big-chart svg,.w-chart svg{display:block;width:100%;height:100%;overflow:visible}
+.axis-t{fill:var(--muted);font-size:.72rem;font-variant-numeric:tabular-nums}
+.grid-l{stroke:var(--grid);stroke-width:1}
+.tip{position:absolute;pointer-events:none;background:var(--surface-3);border:1px solid var(--border);border-radius:.5rem;padding:.4rem .6rem;font-size:.82rem;box-shadow:var(--shadow);white-space:nowrap;z-index:5;font-variant-numeric:tabular-nums}
+.tip[hidden]{display:none}
+.tip .tr{display:flex;align-items:center;gap:.4rem;justify-content:space-between}
+.tip .sw{width:.6rem;height:.6rem;border-radius:2px;display:inline-block}
+.ch-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem;margin-top:.7rem}
+.stat{background:var(--surface-2);border-radius:.6rem;padding:.5rem .7rem;min-width:0}
+.stat .l{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.stat .v{font-weight:700;font-size:1.05rem;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk-bottom{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:1rem}
+.news{list-style:none;margin:0;padding:0;max-height:15rem;overflow:auto}
+.news li{padding:.5rem 0;border-bottom:1px solid var(--border);display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem}
+.news li:last-child{border-bottom:0}
+.news .t{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;padding-top:.1rem}
+.news .fx{grid-column:2;font-size:.8rem;font-weight:700}
+.news .empty{display:block;color:var(--muted)}
+.top5{list-style:none;margin:0;padding:0}
+.top5 li{display:grid;grid-template-columns:1.8rem minmax(0,1fr) auto;gap:.5rem;align-items:center;padding:.45rem 0;border-bottom:1px solid var(--border)}
+.top5 li:last-child{border-bottom:0}
+.top5 .rk{font-weight:800;color:var(--muted)}
+.top5 .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top5 .vl{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.top5 .vl small{display:block;font-weight:600}
+
+.mk-right{padding:.6rem}
+.grp{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:800;padding:.6rem .5rem .3rem}
+.grp span{text-transform:none;letter-spacing:0;font-weight:600}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) minmax(2.5rem,5.5rem) 5.4rem 6.9rem;gap:.7rem;align-items:center;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:.6rem;padding:.42rem .5rem;cursor:pointer}
+.srow:hover{background:var(--surface-2)}
+.srow.sel{background:var(--surface-3);border-color:var(--border)}
+.s-name{display:flex;flex-direction:column;min-width:0}
+.s-code{font-size:.68rem;color:var(--muted);font-weight:700;letter-spacing:.06em}
+.s-full{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-price{text-align:right;font-weight:700;border-radius:.3rem;padding:.05rem .2rem}
+.s-chg{text-align:right;font-weight:700;font-size:.92rem;white-space:nowrap;border-radius:.4rem;padding:.15rem .35rem}
+.s-chg.up{background:var(--up-bg)} .s-chg.down{background:var(--down-bg)}
+.tick-up{animation:fu 1.2s ease-out}
+.tick-down{animation:fd 1.2s ease-out}
+@keyframes fu{from{background:var(--up-bg);color:var(--up)}to{background:transparent}}
+@keyframes fd{from{background:var(--down-bg);color:var(--down)}to{background:transparent}}
+.spark{width:100%;height:1.7rem;display:block}
+.spark-line{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.spark-line.up{stroke:var(--up)} .spark-line.down{stroke:var(--down)} .spark-line.flat{stroke:var(--muted)}
+.spark-open{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke;opacity:.6}
+.tag{display:inline-block;font-size:.65rem;font-weight:800;padding:.05rem .35rem;border-radius:.3rem;margin-left:.35rem;vertical-align:middle;text-transform:uppercase;letter-spacing:.04em}
+.tag.win{background:var(--gold);color:#111}
+.tag.lose{background:var(--surface-3);color:var(--muted)}
+
+/* ---------- Generic layouts ---------- */
+.grid-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin-bottom:1rem}
+.stack{display:flex;flex-direction:column;gap:1rem}
+.row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.row > .input{flex:1}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem}
+.kpi{background:var(--surface-2);border-radius:.6rem;padding:.7rem .8rem}
+.kpi .l{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kpi .v{font-size:1.5rem;font-weight:800;font-variant-numeric:tabular-nums}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;padding:.5rem .6rem;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:.55rem .6rem;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;white-space:nowrap}
+tr.detail td{background:var(--surface-2)}
+.hchip{display:inline-block;background:var(--surface-3);border-radius:.35rem;padding:.08rem .4rem;margin:.1rem .15rem .1rem 0;font-size:.8rem;font-weight:600;white-space:nowrap}
+.name-btn{background:none;border:0;padding:0;font-weight:700;cursor:pointer;text-align:left;font-size:1rem}
+.name-btn:hover{text-decoration:underline}
+.acts{display:flex;gap:.3rem;justify-content:flex-end;flex-wrap:nowrap}
+.empty-state{padding:2rem;text-align:center;color:var(--muted)}
+.op{display:inline-block;font-weight:800;font-size:.75rem;padding:.12rem .45rem;border-radius:.35rem;text-transform:uppercase;letter-spacing:.04em}
+.op.buy{background:var(--up-bg);color:var(--up)} .op.sell{background:var(--down-bg);color:var(--down)}
+.sub-table th,.sub-table td{padding:.35rem .5rem;font-size:.88rem}
+
+/* ---------- Ranking ---------- */
+.rank-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:1rem;align-items:start}
+.rank-table td{font-size:1.05rem}
+.rank-table tr.hl td{background:var(--surface-2)}
+.rank-table .rk{font-weight:800;width:2.6rem}
+.medal{display:inline-grid;place-items:center;width:1.8rem;height:1.8rem;border-radius:50%;font-weight:800;font-size:.9rem;color:#111}
+.medal.m1{background:#f2c14e}.medal.m2{background:#c9ccd3}.medal.m3{background:#d39a62}
+.w-chart{position:relative;height:clamp(16rem,52vh,36rem)}
+.legend{display:flex;gap:.4rem 1rem;flex-wrap:wrap;font-size:.85rem;margin:.3rem 0 .6rem;color:var(--text-2)}
+.legend .sw{width:.75rem;height:.75rem;border-radius:2px;display:inline-block;margin-right:.35rem;vertical-align:-1px}
+
+/* ---------- History ---------- */
+.filters{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.8rem}
+
+/* ---------- Madrih ---------- */
+.madrih-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem;align-items:start}
+.madrih-grid .card{display:flex;flex-direction:column;gap:.7rem}
+.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
+.daycard{background:var(--surface-2);border:2px solid var(--border);border-radius:.7rem;padding:.7rem;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:.25rem}
+.daycard:hover{border-color:var(--muted)}
+.daycard.cur{border-color:var(--accent)}
+.daycard b{font-size:1.05rem}
+.daycard small{color:var(--muted);font-size:.8rem}
+.daycard .now{font-size:.68rem;font-weight:800;text-transform:uppercase;color:var(--accent);letter-spacing:.05em}
+.crash-btn{font-size:1.25rem;padding:1rem;background:var(--down);color:#fff;border:0;border-radius:.7rem;font-weight:800;cursor:pointer;letter-spacing:.02em}
+.crash-btn:disabled{opacity:.4;cursor:not-allowed}
+.field{display:flex;flex-direction:column;gap:.3rem}
+.field > span{font-size:.8rem;color:var(--muted);font-weight:600}
+.danger-zone{border-color:var(--down)}
+.kbd{display:inline-block;border:1px solid var(--border);border-bottom-width:2px;border-radius:.3rem;padding:0 .35rem;font-size:.8rem;background:var(--surface-2)}
+
+/* ---------- Modal ---------- */
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:1rem}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:1rem;box-shadow:var(--shadow);width:min(34rem,100%);max-height:calc(100vh - 2rem);overflow:auto;padding:1.2rem;display:flex;flex-direction:column;gap:.8rem}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.modal-body{color:var(--text-2)}
+.modal-body p{margin:.3rem 0}
+.modal-actions{display:flex;justify-content:flex-end;gap:.5rem;margin-top:.2rem}
+.side-toggle{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+.side-toggle button{padding:.65rem;border-radius:.6rem;border:2px solid var(--border);background:var(--surface-2);font-weight:800;font-size:1.05rem;cursor:pointer}
+.side-toggle button.on.buy{background:var(--up);border-color:var(--up);color:#fff}
+.side-toggle button.on.sell{background:var(--down);border-color:var(--down);color:#fff}
+.qty{display:flex;gap:.4rem}
+.qty input{width:6rem;text-align:center;font-size:1.1rem;font-weight:700}
+.qty .btn{min-width:2.6rem;font-size:1.1rem}
+.order-sum{background:var(--surface-2);border-radius:.7rem;padding:.7rem .9rem;display:grid;grid-template-columns:1fr auto;gap:.35rem 1rem;font-variant-numeric:tabular-nums}
+.order-sum .l{color:var(--muted)}
+.order-sum .v{text-align:right;font-weight:700}
+.order-sum .big{font-size:1.2rem}
+.order-err{color:var(--down);font-weight:700;min-height:1.3em}
+.order-ok{color:var(--up);font-weight:700}
+
+/* ---------- Flash & overlay ---------- */
+.flash{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);width:min(72rem,calc(100vw - 2rem));background:var(--surface);border:1px solid var(--border);border-left:.5rem solid var(--accent);border-radius:.8rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:1rem;padding:.9rem 1.1rem;z-index:40;animation:slideup .45s ease-out}
+.flash[hidden]{display:none}
+.flash.up{border-left-color:var(--up)} .flash.down{border-left-color:var(--down)}
+.flash .lbl{background:var(--down);color:#fff;font-weight:900;padding:.35rem .6rem;border-radius:.4rem;letter-spacing:.06em;white-space:nowrap;animation:blink 1s steps(2) 3}
+.flash .txt{font-size:1.35rem;font-weight:700;flex:1}
+.flash .eff{font-size:1.15rem;font-weight:800;white-space:nowrap;text-align:right}
+.flash .eff small{display:block;font-size:.8rem;color:var(--muted);font-weight:600}
+.flash .x{background:none;border:0;color:var(--muted);font-size:1.2rem;cursor:pointer}
+@keyframes slideup{from{transform:translate(-50%,120%);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+@keyframes blink{50%{opacity:.35}}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;z-index:60;padding:2rem;cursor:pointer;animation:fade .3s}
+.overlay[hidden]{display:none}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.ov-card{text-align:center;max-width:70rem;color:#fff}
+.ov-title{font-size:clamp(2.6rem,7vw,7rem);font-weight:900;line-height:1.05;letter-spacing:-.02em}
+.ov-text{font-size:clamp(1.2rem,2.2vw,2.2rem);margin-top:1rem;font-weight:600}
+.ov-hint{margin-top:2rem;font-size:.9rem;opacity:.6}
+.ov-crash .ov-title{color:#ff5b5b;animation:shake .5s 4}
+.ov-degel .ov-title{color:#f2c14e}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-14px) rotate(-1deg)}40%{transform:translateX(14px) rotate(1deg)}60%{transform:translateX(-9px)}80%{transform:translateX(9px)}}
+.confetti{position:fixed;top:-2rem;width:.7rem;height:1.1rem;z-index:61;pointer-events:none;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+.toasts{position:fixed;right:1rem;bottom:1rem;display:flex;flex-direction:column;gap:.5rem;z-index:70;max-width:min(28rem,calc(100vw - 2rem))}
+.toast{background:var(--surface-3);border:1px solid var(--border);border-radius:.6rem;padding:.6rem .9rem;box-shadow:var(--shadow);font-weight:600;animation:fade .25s}
+.toast.ok{border-left:.35rem solid var(--up)} .toast.err{border-left:.35rem solid var(--down)}
+
+/* ---------- Viewer (écran de projection) ---------- */
+.viewer .main-only{display:none!important}
+
+@media (max-width:1100px){
+  .market,.rank-layout,.grid-2,.mk-bottom{grid-template-columns:minmax(0,1fr)}
+  .ch-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  main{padding:.6rem}
+  .days{grid-template-columns:1fr}
+  .srow{grid-template-columns:minmax(0,1fr) 5rem 5.2rem}
+  .srow .spark{display:none}
+  .kpis{grid-template-columns:1fr}
+  .flash{flex-wrap:wrap}
+}
+@media print{.topbar,.ticker,.flash,.toasts{display:none}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">HH</div>
+    <div><div class="brand-title">Bourse de la Hanoar</div><div class="brand-sub">Hanoar Hatzioni · Peoula</div></div>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Sections">
+    <button data-view="marche" class="active">Marché</button>
+    <button data-view="hanihim" class="main-only">Hanihim</button>
+    <button data-view="classement">Classement</button>
+    <button data-view="historique" class="main-only">Historique</button>
+    <button data-view="madrih" class="main-only">Madrih</button>
+  </nav>
+  <div class="top-actions">
+    <span class="badge" id="dayBadge">Jour 1</span>
+    <span class="live" id="liveChip"><span class="dot"></span><span id="liveTxt">En pause</span></span>
+    <button class="btn main-only" id="btnPause" title="Pause / reprendre (barre d'espace)">▶ Reprendre</button>
+    <select class="sel main-only" id="speedSel" title="Vitesse du marché" aria-label="Vitesse du marché">
+      <option value="lent">Lent</option><option value="normal">Normal</option><option value="rapide">Rapide</option><option value="turbo">Turbo</option>
+    </select>
+    <button class="btn main-only" id="btnFlash" title="Lancer un flash info au hasard (touche F)">⚡ Flash</button>
+    <button class="btn primary main-only" id="btnOrder" title="Passer un ordre (touche O)">Passer un ordre</button>
+    <button class="btn icon main-only" id="btnScreen" title="Ouvrir l'écran de projection (une 2e fenêtre à mettre sur le projecteur)">🖥</button>
+    <button class="btn icon" id="btnFull" title="Plein écran">⛶</button>
+    <button class="btn icon" id="btnTheme" title="Thème clair / sombre">◐</button>
+  </div>
+</header>
+<div class="ticker" aria-label="Cours en direct"><div class="ticker-track" id="tickerTrack"></div></div>
+<div class="passive-bar" id="passiveBar" hidden>
+  <span>La bourse est pilotée depuis une autre fenêtre ou un autre onglet. Ici, tout est en lecture seule.</span>
+  <button class="btn small" id="btnTake">Piloter depuis cette fenêtre</button>
+</div>
+
+<main>
+  <!-- MARCHÉ -->
+  <section class="view market" id="view-marche">
+    <div class="mk-left">
+      <div class="card">
+        <div class="chart-head">
+          <div><div class="ch-name" id="chName"></div><div class="ch-sub" id="chSub"></div></div>
+          <div class="ch-price"><div class="big" id="chPrice"></div><div class="chg" id="chChg"></div></div>
+        </div>
+        <div class="chart-tools">
+          <div class="seg" id="rangeSeg"><button data-r="jour" class="on">Aujourd'hui</button><button data-r="tout">Depuis le Jour 1</button></div>
+          <span class="muted" style="font-size:.8rem">Cliquez sur une action à droite pour l'afficher ici</span>
+        </div>
+        <div class="big-chart" id="bigChart"><div class="tip" id="bigTip" hidden></div></div>
+        <div class="ch-stats" id="chStats"></div>
+      </div>
+      <div class="mk-bottom">
+        <div class="card"><h3>Flashs info</h3><ul class="news" id="newsList"></ul></div>
+        <div class="card"><h3>Top 5 des Hanihim</h3><ol class="top5" id="top5"></ol></div>
+      </div>
+    </div>
+    <div class="card mk-right" id="stockList"></div>
+  </section>
+
+  <!-- HANIHIM -->
+  <section class="view" id="view-hanihim" hidden>
+    <div class="grid-2">
+      <div class="card stack">
+        <h2>Ajouter des Hanihim</h2>
+        <form id="addForm" class="row" autocomplete="off">
+          <input class="input" id="addName" placeholder="Prénom du Hanih (ou plusieurs, séparés par des virgules)" aria-label="Prénom du Hanih">
+          <button class="btn primary" type="submit">Ajouter</button>
+        </form>
+        <div class="row">
+          <label for="startAmount" style="font-weight:600">Montant de départ</label>
+          <input class="input" id="startAmount" type="number" min="1" step="1" style="max-width:9rem">
+          <span id="startCur" class="muted"></span>
+        </div>
+        <p class="hint">Chaque nouveau Hanih reçoit ce montant. Si vous le changez, il s'applique aussi aux Hanihim qui n'ont encore rien acheté ni vendu.</p>
+      </div>
+      <div class="card stack">
+        <h2>En résumé</h2>
+        <div class="kpis" id="hKpis"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="tbl-wrap" id="hTableWrap"></div>
+    </div>
+  </section>
+
+  <!-- CLASSEMENT -->
+  <section class="view" id="view-classement" hidden>
+    <div class="rank-layout">
+      <div class="card"><h3>Classement des Hanihim</h3><div class="tbl-wrap" id="rankWrap"></div></div>
+      <div class="card">
+        <h3>Évolution de la fortune</h3>
+        <div class="legend" id="wLegend"></div>
+        <div class="w-chart" id="wChart"><div class="tip" id="wTip" hidden></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HISTORIQUE -->
+  <section class="view" id="view-historique" hidden>
+    <div class="card">
+      <div class="filters" id="histFilters">
+        <h2 style="margin-right:auto">Historique des transactions</h2>
+        <select class="sel" id="fHanih" aria-label="Filtrer par Hanih"></select>
+        <select class="sel" id="fStock" aria-label="Filtrer par action"></select>
+        <select class="sel" id="fSide" aria-label="Filtrer par opération"><option value="">Achats et ventes</option><option value="buy">Achats</option><option value="sell">Ventes</option></select>
+      </div>
+      <div class="tbl-wrap" id="histWrap"></div>
+    </div>
+  </section>
+
+  <!-- MADRIH -->
+  <section class="view" id="view-madrih" hidden>
+    <div class="madrih-grid" id="madrihGrid"></div>
+  </section>
+</main>
+
+<div class="flash" id="flash" hidden role="status" aria-live="polite"></div>
+<div class="overlay" id="overlay" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+
+<script>
+(() => {
+'use strict';
+
+/* ================== CONSTANTES ================== */
+const KEY = 'hh-bourse-v1', STAMP = KEY + '-stamp', PREF = KEY + '-prefs';
+const VIEWER = location.hash === '#ecran';
+const MY_ID = Math.random().toString(36).slice(2, 10);
+const SPEEDS = { lent: 6000, normal: 3000, rapide: 1500, turbo: 750 };
+const FLASH_FREQ = { off: 0, rare: 1 / 60, normal: 1 / 30, frequent: 1 / 14 };
+const MAXH = 1600, MAXW = 800;
+const KVOUTSOT = ['Manhigim', 'Lohamim', 'Eytanim', 'Nesharim', 'Giborim', 'Menatschim', 'Tzionim', 'Nahshon', 'Tothanim'];
+const DEFS = [
+  { id: 'HF',  code: 'HLTS', name: 'Houltsa Foulard',  group: 'main', p0: 100, vol: 0.004 },
+  { id: 'KA',  code: 'KANV', name: "Ken d'Anvers",     group: 'main', p0: 150, vol: 0.005 },
+  { id: 'KB',  code: 'KBXL', name: 'Ken de Bruxelles', group: 'main', p0: 120, vol: 0.005 },
+  { id: 'HHC', code: 'HHC',  name: 'HH-Coin',          group: 'main', p0: 250, vol: 0.016, coin: true },
+  { id: 'LBO', code: 'LAGB', name: 'Lag BaOmer',       group: 'main', p0: 80,  vol: 0.007 },
+  ...KVOUTSOT.map(k => ({ id: 'DM_' + k.toUpperCase(), code: k.slice(0, 4).toUpperCase(), name: k, group: 'degel', kvoutsa: k, p0: null, vol: 0.008 }))
+];
+const DEF = Object.fromEntries(DEFS.map(d => [d.id, d]));
+const MAIN_IDS = DEFS.filter(d => d.group === 'main').map(d => d.id);
+const DEGEL_IDS = DEFS.filter(d => d.group === 'degel').map(d => d.id);
+const fullName = id => DEF[id].group === 'degel' ? 'Degel Maha – ' + DEF[id].name : DEF[id].name;
+
+/* ================== FLASHS INFO ================== */
+const NEWS = {
+  HF: {
+    up: [
+      "Le Ken rend la Houltsa obligatoire à chaque Peoula : les commandes de foulards explosent !",
+      "Un Madrih repasse sa Houltsa pour la première fois depuis 2019. Les marchés saluent ce geste historique.",
+      "Nouvelle mode : la Houltsa portée en bandana devient virale chez les Hanihim.",
+      "Pénurie de foulards juste avant le Mahané : les prix s'envolent.",
+      "Une star de TikTok apparaît avec une Houltsa. Tout le monde en veut une."
+    ],
+    down: [
+      "Scandale : une Houltsa retrouvée dans le bac à linge sale depuis trois semaines.",
+      "Un Hanih utilise sa Houltsa comme serviette au Mahané. Les investisseurs sont choqués.",
+      "Une chaussette rouge dans la machine : toutes les Houltsot du Ken sont devenues roses.",
+      "Le Madrih a oublié la caisse de Houltsot dans le bus. Personne n'en a pour la Peoula."
+    ]
+  },
+  KA: {
+    up: [
+      "Le Ken d'Anvers annonce un nouveau canapé et un frigo rempli. Les Hanihim se ruent sur l'action !",
+      "Record de présence au Ken d'Anvers ce samedi : même les Madrihim sont arrivés à l'heure.",
+      "Le Ken d'Anvers gagne le grand tournoi de foot de la Hanoar.",
+      "Le Ken d'Anvers invente la Peoula avec frites gratuites. Succès total."
+    ],
+    down: [
+      "Panne de chauffage au Ken d'Anvers : les Hanihim font la Peoula en doudoune.",
+      "Le Ken d'Anvers est en rupture de chips. Situation critique.",
+      "Un Madrih du Ken d'Anvers oublie sa propre Peoula. Les marchés doutent.",
+      "Le Ken d'Anvers a perdu la clé du local. Peoula sur le trottoir."
+    ]
+  },
+  KB: {
+    up: [
+      "Le Ken de Bruxelles invente la Peoula au chocolat belge. Succès immédiat.",
+      "Le Shabbaton du Ken de Bruxelles est déclaré légendaire. L'action grimpe.",
+      "Les gaufres du Ken de Bruxelles élues meilleures de Belgique.",
+      "Le Ken de Bruxelles recrute 30 nouveaux Hanihim en une semaine !"
+    ],
+    down: [
+      "Grève des trains : personne n'arrive au Ken de Bruxelles.",
+      "Rumeur : le Ken de Bruxelles aurait copié une Peoula du Ken d'Anvers.",
+      "Embouteillage géant sur le ring : la Peoula du Ken de Bruxelles commence avec 2 heures de retard.",
+      "Le Ken de Bruxelles a oublié de commander les pizzas. Colère des Hanihim."
+    ]
+  },
+  HHC: {
+    up: [
+      "Un milliardaire tweete « HH-Coin to the moon 🚀 ». Le cours devient fou !",
+      "Le Ken accepte désormais le HH-Coin pour payer le Mahané !",
+      "Un Hanih affirme avoir miné un HH-Coin avec la calculatrice de son petit frère.",
+      "La banque centrale de la Hanoar reconnaît le HH-Coin comme monnaie officielle.",
+      "Le Madrih achète des bonbons en HH-Coin. Les marchés s'enflamment."
+    ],
+    down: [
+      "Un Madrih a oublié le mot de passe du portefeuille HH-Coin. Des millions perdus !",
+      "Le HH-Coin piraté par un Hanih de 12 ans depuis le fond du bus.",
+      "Le Ken interdit le HH-Coin : « on paye en bonbons comme tout le monde ».",
+      "Panne d'électricité au Ken : les serveurs du HH-Coin sont éteints."
+    ]
+  },
+  LBO: {
+    up: [
+      "Météo parfaite annoncée pour Lag BaOmer : les ventes de chamallows s'envolent.",
+      "Le plus grand feu de camp de l'histoire de la Hanoar est prévu pour Lag BaOmer.",
+      "Les Madrihim promettent des chamallows à volonté pour Lag BaOmer.",
+      "Une guitare et trois chants de plus au programme de Lag BaOmer. Ambiance garantie."
+    ],
+    down: [
+      "Alerte pluie pour Lag BaOmer : le feu de camp risque de tomber à l'eau.",
+      "Pénurie mondiale de bois de feu. Lag BaOmer menacé.",
+      "Les pompiers interdisent les feux de plus de 10 cm. Lag BaOmer déçoit.",
+      "Quelqu'un a mangé tous les chamallows avant Lag BaOmer."
+    ]
+  },
+  DEGEL: {
+    up: [
+      "La Kvoutsa {k} répète son chant de Degel Maha jusqu'à minuit. Les parieurs y croient !",
+      "Les {k} arrivent tous à l'heure à la Peoula. Les Madrihim n'en reviennent pas.",
+      "La Kvoutsa {k} a rangé le Ken sans qu'on le lui demande. Un signe pour le Degel Maha ?",
+      "Les {k} dévoilent un cri de Kvoutsa qui fait trembler les murs du Ken.",
+      "Les {k} gagnent le grand jeu du samedi haut la main."
+    ],
+    down: [
+      "La Kvoutsa {k} a perdu son drapeau. Mauvais présage pour le Degel Maha.",
+      "Les {k} se disputent sur la couleur de leur t-shirt. Ambiance tendue.",
+      "Un Madrih des {k} s'endort pendant la Peoula. Les parieurs s'inquiètent.",
+      "La Kvoutsa {k} oublie les paroles de son propre chant.",
+      "Les {k} sont arrivés en retard au rassemblement. Points en moins ?"
+    ]
+  },
+  ALL: {
+    up: [
+      "Les parents offrent des pizzas pour toute la Peoula : euphorie générale sur les marchés !",
+      "Le Madrih annonce une Peoula sans rangement à la fin. Tous les cours grimpent.",
+      "Grand soleil prévu pour le Mahané : optimisme général à la bourse."
+    ],
+    down: [
+      "Rumeur : le prix du Mahané augmenterait. Tout le marché tremble.",
+      "Contrôle surprise des Houltsot à l'entrée du Ken : nervosité générale.",
+      "Le Wi-Fi du Ken est en panne. Les investisseurs paniquent."
+    ]
+  }
+};
+const CRASH_TEXTS = [
+  "Rumeur : le Mahané d'été serait annulé ! Tous les Hanihim vendent en même temps.",
+  "Le coffre-fort du Ken a été retrouvé vide… Panique générale sur tous les marchés !",
+  "Le Madrih a renversé du jus sur le serveur de la bourse. Tout s'effondre !"
+];
+
+/* ================== OUTILS ================== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const round2 = v => Math.round(v * 100) / 100;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const nf2 = new Intl.NumberFormat('fr-BE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat('fr-BE', { maximumFractionDigits: 0 });
+const num = v => nf2.format(v);
+const money = v => nf2.format(v) + (state.settings.currency ? ' ' + state.settings.currency : '');
+const money0 = v => nf0.format(v) + (state.settings.currency ? ' ' + state.settings.currency : '');
+const pct = v => (v > 0 ? '+' : '') + nf2.format(v * 100) + ' %';
+const dirCls = v => v > 0.00005 ? 'up' : v < -0.00005 ? 'down' : 'flat';
+const arrow = v => v > 0.00005 ? '▲' : v < -0.00005 ? '▼' : '■';
+const timeStr = ts => new Date(ts).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const hm = ts => new Date(ts).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' });
+const dateStr = ts => new Date(ts).toLocaleDateString('fr-BE');
+function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function remPx() { return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; }
+
+/* ================== ÉTAT ================== */
+function randDrift() { return Math.random() < 0.15 ? -0.4 : rand(0.3, 1.7); }
+function freshStock(d) {
+  const p = d.p0 ?? round2(rand(40, 60));
+  return { price: p, open: p, first: p, hist: [[0, p, Date.now()]], driftMul: randDrift(), status: null };
+}
+function freshState(keepSettings) {
+  const stocks = {};
+  DEFS.forEach(d => stocks[d.id] = freshStock(d));
+  return {
+    v: 1,
+    settings: Object.assign({ startAmount: 1000, currency: '€', speed: 'normal', flashFreq: 'normal' }, keepSettings || {}),
+    market: { running: false, day: 1, tick: 0, crash: { started: false, left: 0, steps: {} },
+      markers: [{ tick: 0, kind: 'day', day: 1, ts: Date.now() }], degel: { resolved: false, winner: null, payout: 0 } },
+    stocks, hanihim: [], tx: [], news: [], banner: null, seq: 1, selected: 'HF'
+  };
+}
+function migrate(s) {
+  const base = freshState();
+  if (!s || typeof s !== 'object' || !s.stocks || !s.market) return base;
+  s.settings = Object.assign(base.settings, s.settings || {});
+  s.market = Object.assign(base.market, s.market);
+  s.market.crash = Object.assign({ started: false, left: 0, steps: {} }, s.market.crash || {});
+  s.market.degel = Object.assign({ resolved: false, winner: null, payout: 0 }, s.market.degel || {});
+  if (!Array.isArray(s.market.markers) || !s.market.markers.length) s.market.markers = base.market.markers;
+  DEFS.forEach(d => { if (!s.stocks[d.id]) s.stocks[d.id] = freshStock(d); });
+  s.hanihim = Array.isArray(s.hanihim) ? s.hanihim : [];
+  s.hanihim.forEach(h => { h.hold = h.hold || {}; h.cost = h.cost || {}; h.wh = h.wh || []; if (h.start == null) h.start = s.settings.startAmount; });
+  s.tx = Array.isArray(s.tx) ? s.tx : [];
+  s.news = Array.isArray(s.news) ? s.news : [];
+  s.seq = s.seq || 1;
+  if (!DEF[s.selected]) s.selected = 'HF';
+  return s;
+}
+let state, passive = false, storageOK = true;
+function loadFromStorage() {
+  try { const raw = localStorage.getItem(KEY); return migrate(raw ? JSON.parse(raw) : null); }
+  catch (e) { storageOK = false; return freshState(); }
+}
+let lastStamp = null, saveTimer = null;
+function save() {
+  if (VIEWER || passive) return;
+  clearTimeout(saveTimer); saveTimer = null;
+  state.writerId = MY_ID; state.savedAt = Date.now();
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+    lastStamp = state.savedAt + '|' + MY_ID;
+    localStorage.setItem(STAMP, lastStamp);
+    storageOK = true;
+  } catch (e) {
+    if (storageOK) toast("Attention : impossible de sauvegarder dans le navigateur (mode privé ?). Exportez une sauvegarde régulièrement.", 'err');
+    storageOK = false;
+  }
+}
+function saveSoon() { if (!saveTimer) saveTimer = setTimeout(save, 1200); }
+const readOnly = () => VIEWER || passive;
+function guard() { if (readOnly()) { toast('Cette fenêtre est en lecture seule.', 'err'); return true; } return false; }
+
+/* préférences locales (par navigateur) */
+let prefs = { theme: 'dark', view: 'marche', range: 'jour' };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREF) || '{}')); } catch (e) {}
+function savePrefs() { try { localStorage.setItem(PREF, JSON.stringify(prefs)); } catch (e) {} }
+
+/* UI state */
+const ui = { view: VIEWER ? (prefs.view === 'classement' ? 'classement' : 'marche') : prefs.view, range: prefs.range,
+  expanded: new Set(), hl: null, tickPrev: {}, animTick: -1, bigHover: null, wHover: null, lastBanner: null,
+  viewerSel: null, lastMainSel: null, filt: { h: '', s: '', side: '' }, lastOrderHid: null };
+
+/* ================== CALCULS ================== */
+const S = id => state.stocks[id];
+const chg = s => s.open > 0 ? (s.price - s.open) / s.open : (s.price > 0 ? 0 : -1);
+const dayStartTick = () => { const m = state.market.markers.filter(x => x.kind === 'day'); return m.length ? m[m.length - 1].tick : 0; };
+function stocksValue(h) { let v = 0; for (const [sid, q] of Object.entries(h.hold)) v += q * (state.stocks[sid]?.price || 0); return v; }
+const value = h => h.cash + stocksValue(h);
+function ranking() { return state.hanihim.map(h => ({ h, v: value(h), sv: stocksValue(h) })).sort((a, b) => b.v - a.v); }
+function holders(sid) { let n = 0, q = 0; state.hanihim.forEach(h => { if (h.hold[sid]) { n++; q += h.hold[sid]; } }); return { n, q }; }
+function currentSel() {
+  if (VIEWER) {
+    if (state.selected !== ui.lastMainSel) { ui.lastMainSel = state.selected; ui.viewerSel = null; }
+    return ui.viewerSel || state.selected;
+  }
+  return state.selected;
+}
+function regime() {
+  const m = state.market;
+  if (m.day === 1) return { mu: 0.0006, sig: 1, up: 0.75, label: 'Marché en forme' };
+  if (m.day === 2) return { mu: -0.0005, sig: 1.6, up: 0.3, label: 'Marché nerveux' };
+  if (!m.crash.started) return { mu: -0.0001, sig: 1.3, up: 0.4, label: 'Tension sur les marchés' };
+  if (m.crash.left > 0) return { mu: 0, sig: 1.5, up: 0, label: 'KRACH EN COURS' };
+  return { mu: 0.0001, sig: 2, up: 0.45, label: 'Après le krach' };
+}
+
+/* ================== HISTORIQUES ================== */
+function compact(arr, keepTail) {
+  const cut = arr.length - keepTail;
+  const head = arr.slice(0, cut).filter((_, i) => i % 2 === 0);
+  arr.splice(0, arr.length, ...head, ...arr.slice(cut));
+}
+function pushHist(s, p) {
+  const t = state.market.tick, h = s.hist, last = h[h.length - 1];
+  if (last && last[0] === t) { last[1] = p; last[2] = Date.now(); }
+  else h.push([t, p, Date.now()]);
+  if (h.length > MAXH) compact(h, 500);
+}
+function setPrice(s, p) { s.price = Math.max(0.1, round2(p)); pushHist(s, s.price); }
+function recordWealth(only) {
+  const t = state.market.tick;
+  state.hanihim.forEach(h => {
+    if (only && h.id !== only) return;
+    const v = round2(value(h)), last = h.wh[h.wh.length - 1];
+    if (last && last[0] === t) last[1] = v; else h.wh.push([t, v]);
+    if (h.wh.length > MAXW) compact(h.wh, 300);
+  });
+}
+
+/* ================== SIMULATION ================== */
+let timer = null;
+function schedule() {
+  clearTimeout(timer); timer = null;
+  if (readOnly() || !state.market.running) return;
+  const ms = state.market.crash.left > 0 ? 550 : (SPEEDS[state.settings.speed] || 3000);
+  timer = setTimeout(() => { tick(); schedule(); }, ms);
+}
+function snapshotPrev() { ui.tickPrev = Object.fromEntries(DEFS.map(d => [d.id, state.stocks[d.id].price])); }
+function tick() {
+  const m = state.market;
+  snapshotPrev();
+  m.tick++;
+  const R = regime();
+  for (const d of DEFS) {
+    const s = S(d.id);
+    if (d.group === 'degel' && m.degel.resolved) { pushHist(s, s.price); continue; }
+    const mu = R.mu * s.driftMul * (d.coin ? 2 : 1);
+    let r = mu + d.vol * R.sig * gauss();
+    if (m.crash.left > 0) r += (m.crash.steps[d.id] || 0) * rand(0.6, 1.4);
+    if (d.coin && m.crash.left === 0 && Math.random() < 0.02) r += (Math.random() < R.up ? 1 : -1) * rand(0.05, 0.14);
+    setPrice(s, s.price * Math.exp(r));
+  }
+  if (m.crash.left > 0) {
+    m.crash.left--;
+    if (m.crash.left === 0) { addNews("Fin du krach. Les marchés sont sous le choc… Achat à prix cassés ou nouvelle chute ?", null, 0); if (ui.view === 'madrih') setTimeout(renderMadrih, 0); }
+  } else {
+    const p = FLASH_FREQ[state.settings.flashFreq] || 0;
+    if (Math.random() < p) randomFlash();
+  }
+  if (m.tick % 4 === 0) recordWealth();
+  saveSoon();
+  renderTick();
+}
+function setRunning(on) {
+  if (guard()) return;
+  state.market.running = on;
+  save(); schedule(); renderHeader();
+  if (ui.view === 'madrih') renderMadrih();
+}
+
+/* ================== FLASHS ================== */
+function addNews(text, target, pct) {
+  state.news.unshift({ id: state.seq++, ts: Date.now(), day: state.market.day, text, target, pct });
+  if (state.news.length > 60) state.news.length = 60;
+}
+function applyShock(id, p) { const s = S(id); setPrice(s, s.price * (1 + p)); }
+function activeIds() { return DEFS.filter(d => !(d.group === 'degel' && state.market.degel.resolved)).map(d => d.id); }
+function doFlash(text, target, p) {
+  if (target === 'ALL') activeIds().forEach(id => applyShock(id, p * rand(0.6, 1.4)));
+  else applyShock(target, p);
+  addNews(text, target, p);
+  state.banner = { id: state.seq++, kind: 'flash', text, target, pct: p, ts: Date.now() };
+  showBannerIfNew();
+}
+function randomFlash() {
+  const R = regime(), up = Math.random() < R.up, degelOpen = !state.market.degel.resolved;
+  const roll = Math.random();
+  let target, pool;
+  if (roll < 0.1) { target = 'ALL'; pool = NEWS.ALL; }
+  else if (roll < 0.34 && degelOpen) { target = pick(DEGEL_IDS); pool = NEWS.DEGEL; }
+  else { target = pick([...MAIN_IDS, 'HHC']); pool = NEWS[target]; }
+  const text = pick(up ? pool.up : pool.down).replace('{k}', target.startsWith('DM_') ? DEF[target].name : '');
+  const size = target === 'HHC' ? rand(0.10, 0.25) : target === 'ALL' ? rand(0.03, 0.06) : target.startsWith('DM_') ? rand(0.06, 0.14) : rand(0.04, 0.10);
+  doFlash(text, target, up ? size : -size);
+  save(); renderTick();
+}
+
+/* ================== ACTIONS DU MADRIH ================== */
+async function startDay(n) {
+  if (guard()) return;
+  const txt = { 1: "Le marché sera en forme : presque tout monte pendant la journée.", 2: "Le marché sera nerveux : la tendance est à la baisse.", 3: "Le marché sera tendu. Vous déclencherez le crash quand vous voulez." }[n];
+  const ok = await dialog({ title: `Commencer le Jour ${n} ?`, body: `<p>${txt}</p><p>Les prix repartent des prix actuels, et les variations en % sont recalculées à partir de maintenant.</p>`, ok: `Commencer le Jour ${n}` });
+  if (!ok) return;
+  const m = state.market;
+  m.day = n; m.crash = { started: false, left: 0, steps: {} };
+  DEFS.forEach(d => { const s = S(d.id); s.open = s.price; s.driftMul = randDrift(); pushHist(s, s.price); });
+  m.markers.push({ tick: m.tick, kind: 'day', day: n, ts: Date.now() });
+  const banner = { 1: "La bourse ouvre ! Bonne chance à tous les Hanihim.", 2: "Les marchés ouvrent… un peu nerveux aujourd'hui.", 3: "Les marchés ouvrent. Quelque chose se prépare…" }[n];
+  addNews(`Ouverture du Jour ${n}. ${banner}`, null, 0);
+  state.banner = { id: state.seq++, kind: 'day', title: `Jour ${n}`, text: banner, ts: Date.now() };
+  recordWealth(); save(); showBannerIfNew(); renderAll();
+}
+async function triggerCrash() {
+  if (guard()) return;
+  const m = state.market;
+  if (m.day !== 3 || m.crash.started) return;
+  const ok = await dialog({ title: 'Déclencher le crash ?', body: '<p>Toutes les actions vont s\'effondrer en quelques secondes. Impossible de revenir en arrière.</p>', ok: '💥 Déclencher le crash', danger: true });
+  if (!ok) return;
+  m.crash.started = true; m.crash.left = 10; m.crash.steps = {};
+  DEFS.forEach(d => {
+    if (d.group === 'degel' && m.degel.resolved) return;
+    const f = d.coin ? rand(0.05, 0.12) : d.group === 'degel' ? rand(0.3, 0.55) : rand(0.25, 0.5);
+    m.crash.steps[d.id] = Math.log(f) / 10;
+  });
+  m.markers.push({ tick: m.tick, kind: 'crash', ts: Date.now() });
+  const text = pick(CRASH_TEXTS);
+  addNews('KRACH ! ' + text, 'ALL', -0.6);
+  state.banner = { id: state.seq++, kind: 'crash', title: '💥 KRACH BOURSIER', text, ts: Date.now() };
+  m.running = true;
+  save(); showBannerIfNew(); schedule(); renderAll();
+}
+async function resolveDegel(kv, payout) {
+  if (guard()) return;
+  const m = state.market;
+  if (m.degel.resolved) return;
+  const wid = 'DM_' + kv.toUpperCase();
+  const h = holders(wid);
+  const ok = await dialog({ title: `Les ${esc(kv)} gagnent le Degel Maha ?`,
+    body: `<p>L'action <b>${esc(kv)}</b> passe à <b>${money(payout)}</b>. Les 8 autres actions Degel Maha tombent à <b>0</b>.</p><p>${h.n} Hanih(im) possèdent ${h.q} action(s) ${esc(kv)}, soit ${money(h.q * payout)} au total.</p><p>Impossible de revenir en arrière.</p>`,
+    ok: '🏆 Annoncer le gagnant' });
+  if (!ok) return;
+  DEGEL_IDS.forEach(id => {
+    const s = S(id);
+    if (id === wid) { s.price = round2(payout); s.status = 'winner'; }
+    else { s.price = 0; s.status = 'loser'; }
+    pushHist(s, s.price);
+  });
+  m.degel = { resolved: true, winner: kv, payout: round2(payout) };
+  m.markers.push({ tick: m.tick, kind: 'degel', ts: Date.now() });
+  addNews(`🏆 Les ${kv} remportent le Degel Maha ! Leur action vaut maintenant ${money(payout)}.`, wid, 0);
+  state.banner = { id: state.seq++, kind: 'degel', title: `🏆 Les ${kv} gagnent le Degel Maha !`, text: `Chaque action ${kv} vaut maintenant ${money(payout)}. Les autres actions Degel Maha tombent à 0.`, ts: Date.now() };
+  recordWealth(); save(); showBannerIfNew(); renderAll();
+}
+
+/* ================== HANIHIM & TRANSACTIONS ================== */
+function hasTx(hid) { return state.tx.some(t => t.hid === hid); }
+function addHanihim(raw) {
+  if (guard()) return;
+  const names = raw.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  let added = 0; const dup = [];
+  names.forEach(n => {
+    if (state.hanihim.some(h => h.name.toLowerCase() === n.toLowerCase())) { dup.push(n); return; }
+    const amt = state.settings.startAmount;
+    state.hanihim.push({ id: 'h' + (state.seq++), name: n, cash: amt, start: amt, hold: {}, cost: {}, created: state.market.tick, wh: [[state.market.tick, amt]] });
+    added++;
+  });
+  if (added) toast(added === 1 ? `${names.find(n => !dup.includes(n))} a été ajouté.` : `${added} Hanihim ajoutés.`, 'ok');
+  if (dup.length) toast(`Déjà dans la liste : ${dup.join(', ')}`, 'err');
+  save(); renderAll();
+}
+async function renameHanih(hid) {
+  if (guard()) return;
+  const h = state.hanihim.find(x => x.id === hid); if (!h) return;
+  const v = await dialog({ title: 'Modifier le nom', input: { value: h.name }, ok: 'Enregistrer' });
+  if (v == null) return;
+  const n = String(v).trim(); if (!n) return;
+  if (state.hanihim.some(x => x.id !== hid && x.name.toLowerCase() === n.toLowerCase())) { toast('Ce nom existe déjà.', 'err'); return; }
+  h.name = n;
+  state.tx.forEach(t => { if (t.hid === hid) t.name = n; });
+  save(); renderAll();
+}
+async function deleteHanih(hid) {
+  if (guard()) return;
+  const h = state.hanihim.find(x => x.id === hid); if (!h) return;
+  const ok = await dialog({ title: `Supprimer ${esc(h.name)} ?`, body: `<p>${esc(h.name)} sera retiré de la liste et du classement (valeur actuelle : ${money(value(h))}). Ses transactions restent dans l'historique.</p>`, ok: 'Supprimer', danger: true });
+  if (!ok) return;
+  state.hanihim = state.hanihim.filter(x => x.id !== hid);
+  ui.expanded.delete(hid);
+  save(); renderAll();
+}
+function setStartAmount(v) {
+  if (guard()) return;
+  v = Math.round(Number(v));
+  if (!(v > 0)) { toast('Le montant doit être plus grand que 0.', 'err'); return; }
+  state.settings.startAmount = v;
+  let n = 0;
+  state.hanihim.forEach(h => { if (!hasTx(h.id)) { h.cash = v; h.start = v; h.wh = [[state.market.tick, v]]; n++; } });
+  toast(`Montant de départ : ${money0(v)}` + (n ? ` (appliqué à ${n} Hanih${n > 1 ? 'im' : ''})` : ''), 'ok');
+  save(); renderAll();
+}
+function canBuy(sid) {
+  const d = DEF[sid], s = S(sid);
+  if (d.group === 'degel' && state.market.degel.resolved) return "Le Degel Maha est terminé : on ne peut plus acheter ces actions.";
+  if (!(s.price > 0)) return "Cette action ne vaut plus rien.";
+  return null;
+}
+function trade(hid, sid, qty, side) {
+  if (readOnly()) return { ok: false, msg: 'Fenêtre en lecture seule.' };
+  const h = state.hanihim.find(x => x.id === hid);
+  if (!h) return { ok: false, msg: 'Choisissez un Hanih.' };
+  if (!DEF[sid]) return { ok: false, msg: 'Choisissez une action.' };
+  qty = Number(qty);
+  if (!Number.isInteger(qty) || qty < 1) return { ok: false, msg: 'La quantité doit être un nombre entier (1 ou plus).' };
+  const s = S(sid), price = s.price, total = round2(price * qty);
+  const nm = fullName(sid);
+  let pnl = null;
+  if (side === 'buy') {
+    const why = canBuy(sid); if (why) return { ok: false, msg: why };
+    if (total > h.cash + 1e-9) return { ok: false, msg: `${h.name} n'a pas assez d'argent (il faut ${money(total)}, disponible : ${money(h.cash)}).` };
+    h.cash = round2(h.cash - total);
+    h.hold[sid] = (h.hold[sid] || 0) + qty;
+    h.cost[sid] = round2((h.cost[sid] || 0) + total);
+  } else {
+    const held = h.hold[sid] || 0;
+    if (held < qty) return { ok: false, msg: `${h.name} n'a que ${held} action${held > 1 ? 's' : ''} ${nm}.` };
+    const avg = held ? (h.cost[sid] || 0) / held : 0;
+    pnl = round2(total - avg * qty);
+    h.cost[sid] = round2((h.cost[sid] || 0) - avg * qty);
+    h.hold[sid] = held - qty;
+    if (!h.hold[sid]) { delete h.hold[sid]; delete h.cost[sid]; }
+    h.cash = round2(h.cash + total);
+  }
+  state.tx.push({ id: state.seq++, ts: Date.now(), day: state.market.day, tick: state.market.tick, hid, name: h.name, side, sid, sname: nm, qty, price, total, cashAfter: h.cash, pnl });
+  recordWealth(hid);
+  save(); renderAll();
+  const msg = side === 'buy'
+    ? `${h.name} a acheté ${qty} × ${nm} à ${money(price)} (total ${money(total)}).`
+    : `${h.name} a vendu ${qty} × ${nm} à ${money(price)} (reçu ${money(total)}).`;
+  return { ok: true, msg };
+}
+
+/* ================== RENDU : HEADER & TICKER ================== */
+function renderHeader() {
+  const m = state.market, R = regime();
+  const b = $('#dayBadge');
+  b.textContent = `Jour ${m.day} · ${R.label}`;
+  b.className = 'badge' + (m.day === 3 && m.crash.started ? ' day3' : '');
+  const on = m.running && !readOnly() || (readOnly() && m.running);
+  $('#liveChip').className = 'live' + (on ? ' on' : '');
+  $('#liveTxt').textContent = on ? 'En direct' : 'En pause';
+  $('#btnPause').textContent = m.running ? '⏸ Pause' : '▶ Reprendre';
+  $('#speedSel').value = state.settings.speed;
+  document.querySelectorAll('#tabs button').forEach(bt => bt.classList.toggle('active', bt.dataset.view === ui.view));
+}
+function renderTicker() {
+  const items = DEFS.map(d => {
+    const s = S(d.id), c = chg(s), cl = dirCls(c);
+    return `<span class="tk"><b>${esc(d.group === 'degel' ? 'DM·' + d.code : d.code)}</b><span class="p">${num(s.price)}</span><span class="${cl}">${arrow(c)} ${pct(c)}</span></span>`;
+  }).join('');
+  $('#tickerTrack').innerHTML = items + items;
+}
+
+/* ================== RENDU : MARCHÉ ================== */
+function sparkSVG(id) {
+  const s = S(id), st = dayStartTick();
+  let p = s.hist.filter(h => h[0] >= st).slice(-90).map(h => h[1]);
+  if (p.length < 2) p = [s.open, s.price];
+  const lo = Math.min(...p, s.open), hi = Math.max(...p, s.open), r = (hi - lo) || 1, w = 100, h = 30;
+  const Y = v => (h - 2 - (v - lo) / r * (h - 4)).toFixed(1);
+  const pts = p.map((v, i) => `${(i / (p.length - 1) * w).toFixed(1)},${Y(v)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="${w}" y1="${Y(s.open)}" y2="${Y(s.open)}" class="spark-open"/><polyline points="${pts}" class="spark-line ${dirCls(chg(s))}"/></svg>`;
+}
+function stockRow(d, sel, animate) {
+  const s = S(d.id), c = chg(s), cl = dirCls(c), prev = ui.tickPrev[d.id];
+  const tk = animate && prev != null && prev !== s.price ? (s.price > prev ? 'tick-up' : 'tick-down') : '';
+  const tag = s.status === 'winner' ? '<span class="tag win">Gagnant</span>' : s.status === 'loser' ? '<span class="tag lose">Éliminée</span>' : '';
+  return `<button class="srow${d.id === sel ? ' sel' : ''}" data-sid="${d.id}" aria-pressed="${d.id === sel}">
+    <span class="s-name"><span class="s-code">${esc(d.code)}</span><span class="s-full">${esc(d.name)}${tag}</span></span>
+    ${sparkSVG(d.id)}
+    <span class="s-price ${tk}">${num(s.price)}</span>
+    <span class="s-chg ${cl}">${arrow(c)} ${pct(c)}</span></button>`;
+}
+function renderMarket() {
+  const sel = currentSel();
+  const animate = ui.animTick !== state.market.tick; ui.animTick = state.market.tick;
+  $('#stockList').innerHTML =
+    `<div class="grp">Marché principal</div>${DEFS.filter(d => d.group === 'main').map(d => stockRow(d, sel, animate)).join('')}
+     <div class="grp">Degel Maha <span>· chances de chaque Kvoutsa</span></div>${DEFS.filter(d => d.group === 'degel').map(d => stockRow(d, sel, animate)).join('')}`;
+  const s = S(sel), d = DEF[sel], c = chg(s);
+  $('#chName').textContent = d.group === 'degel' ? `Degel Maha · ${d.name}` : d.name;
+  $('#chSub').textContent = d.group === 'degel' ? `${d.code} · Chances de la Kvoutsa ${d.name} de gagner le Degel Maha` : `${d.code}${d.coin ? ' · la plus volatile du marché' : ''}`;
+  $('#chPrice').textContent = money(s.price);
+  $('#chChg').innerHTML = `<span class="${dirCls(c)}">${arrow(c)} ${pct(c)} aujourd'hui</span>`;
+  document.querySelectorAll('#rangeSeg button').forEach(b => b.classList.toggle('on', b.dataset.r === ui.range));
+  // stats
+  const st = dayStartTick(), today = s.hist.filter(h => h[0] >= st).map(h => h[1]);
+  const hi = Math.max(...today, s.price), lo = Math.min(...today, s.price), tot = s.first > 0 ? (s.price - s.first) / s.first : 0, hd = holders(sel);
+  $('#chStats').innerHTML = [
+    ['Ouverture', money(s.open)], ['Plus haut du jour', money(hi)], ['Plus bas du jour', money(lo)],
+    ['Depuis le Jour 1', `<span class="${dirCls(tot)}">${arrow(tot)} ${pct(tot)}</span>`],
+    ['Détenteurs', `${hd.n} Hanih${hd.n > 1 ? 'im' : ''} · ${hd.q} act.`]
+  ].map(([l, v]) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+  drawPriceChart();
+  // news
+  $('#newsList').innerHTML = state.news.length ? state.news.slice(0, 25).map(n => {
+    const fx = n.pct ? `<span class="fx ${dirCls(n.pct)}">${arrow(n.pct)} ${n.target === 'ALL' ? 'Tout le marché' : esc(fullName(n.target))} ${pct(n.pct)}</span>` : '';
+    return `<li><span class="t">${hm(n.ts)}</span><span>${esc(n.text)}</span>${fx}</li>`;
+  }).join('') : '<li><span class="empty">Pas encore de flash info. Ils apparaîtront ici pendant la Peoula.</span></li>';
+  // top 5
+  const rk = ranking().slice(0, 5);
+  $('#top5').innerHTML = rk.length ? rk.map((r, i) => {
+    const g = r.h.start ? (r.v - r.h.start) / r.h.start : 0;
+    return `<li><span class="rk">${i + 1}</span><span class="nm">${esc(r.h.name)}</span><span class="vl">${money(r.v)}<small class="${dirCls(g)}">${pct(g)}</small></span></li>`;
+  }).join('') : '<li><span></span><span class="muted">Ajoutez des Hanihim dans l\'onglet Hanihim.</span><span></span></li>';
+}
+
+/* ---- graphique principal ---- */
+function niceTicks(min, max, n = 5) {
+  const span = (max - min) || 1, s0 = span / n, mag = 10 ** Math.floor(Math.log10(s0)), e = s0 / mag;
+  const step = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag;
+  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-6; v += step) out.push(Math.round(v / step) * step);
+  return { ticks: out, step };
+}
+const fmtAxis = (v, step) => new Intl.NumberFormat('fr-BE', { maximumFractionDigits: step < 1 ? 2 : 0, minimumFractionDigits: step < 1 ? 2 : 0 }).format(v);
+let bigGeom = null;
+function drawPriceChart() {
+  const box = $('#bigChart'); const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+  const sid = currentSel(), s = S(sid), fs = remPx();
+  const start = ui.range === 'jour' ? dayStartTick() : 0;
+  let pts = s.hist.filter(p => p[0] >= start);
+  if (!pts.length) pts = [[state.market.tick, s.price, Date.now()]];
+  const x0 = pts[0][0], x1 = Math.max(pts[pts.length - 1][0], x0 + (ui.range === 'jour' ? 60 : 20));
+  const vals = pts.map(p => p[1]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (ui.range === 'jour') { lo = Math.min(lo, s.open); hi = Math.max(hi, s.open); }
+  if (hi - lo < 1e-6) { hi += 1; lo = Math.max(0, lo - 1); }
+  const pad = (hi - lo) * 0.08; hi += pad; lo = Math.max(0, lo - pad);
+  const { ticks, step } = niceTicks(lo, hi, 5);
+  const pl = fs * 3.8, pr = fs * 0.8, pt = fs * 1.2, pb = fs * 1.7;
+  const X = t => pl + (t - x0) / (x1 - x0) * (W - pl - pr);
+  const Y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+  const ref = ui.range === 'jour' ? s.open : pts[0][1];
+  const col = s.price >= ref ? 'var(--up)' : 'var(--down)';
+  let g = '';
+  ticks.forEach(v => { if (v < lo || v > hi) return; const y = Y(v).toFixed(1); g += `<line class="grid-l" x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}"/><text class="axis-t" x="${pl - 8}" y="${y}" text-anchor="end" dominant-baseline="middle">${fmtAxis(v, step)}</text>`; });
+  // x labels (heures)
+  const nX = Math.max(2, Math.min(6, Math.floor((W - pl) / (fs * 6))));
+  for (let i = 0; i < nX; i++) {
+    const p = pts[Math.round(i / (nX - 1) * (pts.length - 1))]; if (!p) continue;
+    const anchor = i === 0 ? 'start' : i === nX - 1 && pts[pts.length - 1][0] >= x1 - 1 ? 'end' : 'middle';
+    g += `<text class="axis-t" x="${X(p[0]).toFixed(1)}" y="${H - fs * 0.35}" text-anchor="${anchor}">${hm(p[2])}</text>`;
+    if (pts.length < 2) break;
+  }
+  // markers
+  let lastLX = -1e9, row = 0;
+  state.market.markers.forEach(mk => {
+    if (mk.tick <= x0 || mk.tick > x1) return;
+    const x = X(mk.tick);
+    const lbl = mk.kind === 'day' ? `Jour ${mk.day}` : mk.kind === 'crash' ? 'Krach' : 'Degel Maha';
+    row = x - lastLX < fs * 5.5 ? row + 1 : 0; lastLX = x;
+    const right = x > W - fs * 6;
+    g += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${pt}" y2="${H - pb}" style="stroke:var(--muted);stroke-dasharray:4 4;opacity:.7"/><text class="axis-t" x="${(right ? x - 5 : x + 5).toFixed(1)}" y="${pt + fs * (0.4 + row * 1.1)}" text-anchor="${right ? 'end' : 'start'}" style="font-weight:700">${lbl}</text>`;
+  });
+  if (ui.range === 'jour') {
+    const y = Y(s.open).toFixed(1);
+    g += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" style="stroke:var(--muted);stroke-dasharray:2 5;stroke-width:1.5"/><text class="axis-t" x="${pl + 6}" y="${+y - 6}">Ouverture ${num(s.open)}</text>`;
+  }
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('');
+  const lastP = pts[pts.length - 1];
+  const area = `${line}L${X(lastP[0]).toFixed(1)},${H - pb}L${X(pts[0][0]).toFixed(1)},${H - pb}Z`;
+  const svg = `<svg width="${W}" height="${H}" role="img" aria-label="Évolution du prix de ${esc(fullName(sid))}">
+    <defs><linearGradient id="gA" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:${col};stop-opacity:.22"/><stop offset="1" style="stop-color:${col};stop-opacity:0"/></linearGradient></defs>
+    ${g}<path d="${area}" fill="url(#gA)"/><path d="${line}" style="fill:none;stroke:${col};stroke-width:2.5;stroke-linejoin:round"/>
+    <circle cx="${X(lastP[0]).toFixed(1)}" cy="${Y(lastP[1]).toFixed(1)}" r="5" style="fill:${col};stroke:var(--surface);stroke-width:2"/>
+    <g id="bigHov"></g></svg>`;
+  const tip = $('#bigTip');
+  box.innerHTML = svg; box.appendChild(tip);
+  bigGeom = { pts, X, Y, x0, x1, pl, pr, pt, pb, W, H, col };
+  drawBigHover();
+}
+function nearest(pts, t) { let lo = 0, hi = pts.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] < t) lo = m; else hi = m; } return Math.abs(pts[lo][0] - t) <= Math.abs(pts[hi][0] - t) ? pts[lo] : pts[hi]; }
+function dayOfTick(t) { let d = 1; state.market.markers.forEach(m => { if (m.kind === 'day' && m.tick <= t) d = m.day; }); return d; }
+function drawBigHover() {
+  const g = $('#bigHov'), tip = $('#bigTip'); if (!g || !bigGeom) return;
+  const G = bigGeom;
+  if (ui.bigHover == null || ui.bigHover < G.pl || ui.bigHover > G.W - G.pr) { g.innerHTML = ''; tip.hidden = true; return; }
+  const t = G.x0 + (ui.bigHover - G.pl) / (G.W - G.pl - G.pr) * (G.x1 - G.x0);
+  const p = nearest(G.pts, t), x = G.X(p[0]), y = G.Y(p[1]);
+  g.innerHTML = `<line x1="${x}" x2="${x}" y1="${G.pt}" y2="${G.H - G.pb}" style="stroke:var(--text-2);stroke-width:1;opacity:.6"/><circle cx="${x}" cy="${y}" r="6" style="fill:${G.col};stroke:var(--surface);stroke-width:2"/>`;
+  tip.hidden = false;
+  tip.innerHTML = `<div class="muted">Jour ${dayOfTick(p[0])} · ${timeStr(p[2])}</div><div style="font-weight:800;font-size:1rem">${money(p[1])}</div>`;
+  const tw = tip.offsetWidth;
+  tip.style.left = Math.min(G.W - tw, Math.max(0, x + 12 + tw > G.W ? x - tw - 12 : x + 12)) + 'px';
+  tip.style.top = Math.max(0, y - 50) + 'px';
+}
+
+/* ================== RENDU : HANIHIM ================== */
+function holdChips(h) {
+  const e = Object.entries(h.hold);
+  if (!e.length) return '<span class="muted">—</span>';
+  return e.map(([sid, q]) => `<span class="hchip" title="${esc(fullName(sid))}">${esc(DEF[sid].group === 'degel' ? 'DM·' + DEF[sid].code : DEF[sid].code)} ×${q}</span>`).join('');
+}
+function renderHanihim() {
+  $('#startAmount').value = state.settings.startAmount;
+  $('#startCur').textContent = state.settings.currency;
+  const rk = ranking(), totalV = rk.reduce((a, r) => a + r.v, 0);
+  $('#hKpis').innerHTML = [
+    ['Hanihim', state.hanihim.length], ['Fortune totale', money0(totalV)], ['Transactions', state.tx.length]
+  ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+  if (!state.hanihim.length) { $('#hTableWrap').innerHTML = '<div class="empty-state">Aucun Hanih pour l\'instant. Tapez un prénom ci-dessus et appuyez sur Entrée.</div>'; return; }
+  const rows = state.hanihim.map(h => {
+    const v = value(h), g = v - h.start, gp = h.start ? g / h.start : 0, open = ui.expanded.has(h.id);
+    let html = `<tr>
+      <td><button class="name-btn" data-act="toggle" data-hid="${h.id}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(h.name)}</button></td>
+      <td class="num">${money(h.cash)}</td>
+      <td>${holdChips(h)}</td>
+      <td class="num"><b>${money(v)}</b></td>
+      <td class="num ${dirCls(gp)}">${arrow(gp)} ${money(g)}<br><small>${pct(gp)}</small></td>
+      <td><div class="acts">
+        <button class="btn small buy" data-act="buy" data-hid="${h.id}">Acheter</button>
+        <button class="btn small sell" data-act="sell" data-hid="${h.id}">Vendre</button>
+        <button class="btn small icon" data-act="rename" data-hid="${h.id}" title="Modifier le nom" aria-label="Modifier le nom de ${esc(h.name)}">✎</button>
+        <button class="btn small icon" data-act="del" data-hid="${h.id}" title="Supprimer" aria-label="Supprimer ${esc(h.name)}">🗑</button>
+      </div></td></tr>`;
+    if (open) {
+      const e = Object.entries(h.hold);
+      const n = state.tx.filter(t => t.hid === h.id).length;
+      const inner = e.length ? `<table class="sub-table"><thead><tr><th>Action</th><th class="num">Quantité</th><th class="num">Prix moyen d'achat</th><th class="num">Prix actuel</th><th class="num">Valeur</th><th class="num">Plus / moins-value</th></tr></thead><tbody>${
+        e.map(([sid, q]) => { const avg = (h.cost[sid] || 0) / q, cur = S(sid).price, pv = (cur - avg) * q, pp = avg ? (cur - avg) / avg : 0;
+          return `<tr><td>${esc(fullName(sid))}</td><td class="num">${q}</td><td class="num">${money(avg)}</td><td class="num">${money(cur)}</td><td class="num">${money(cur * q)}</td><td class="num ${dirCls(pp)}">${arrow(pp)} ${money(pv)} (${pct(pp)})</td></tr>`; }).join('')
+      }</tbody></table>` : `<span class="muted">${esc(h.name)} ne possède aucune action pour l'instant.</span>`;
+      html += `<tr class="detail"><td colspan="6">${inner}<div style="margin-top:.5rem"><button class="btn small" data-act="hist" data-hid="${h.id}">Voir ses ${n} transaction${n > 1 ? 's' : ''}</button></div></td></tr>`;
+    }
+    return html;
+  }).join('');
+  $('#hTableWrap').innerHTML = `<table><thead><tr><th>Hanih</th><th class="num">Argent liquide</th><th>Actions possédées</th><th class="num">Valeur totale</th><th class="num">Résultat</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/* ================== RENDU : CLASSEMENT ================== */
+function seriesColors() { const rk = ranking(); const map = {}; ['--s1', '--s2', '--s3'].forEach((c, i) => { if (rk[i]) map[rk[i].h.id] = `var(${c})`; }); return map; }
+function renderRanking() {
+  const rk = ranking();
+  if (!rk.length) { $('#rankWrap').innerHTML = '<div class="empty-state">Pas encore de Hanihim.</div>'; $('#wLegend').innerHTML = ''; $('#wChart').innerHTML = '<div class="tip" id="wTip" hidden></div>'; return; }
+  $('#rankWrap').innerHTML = `<table class="rank-table"><thead><tr><th>#</th><th>Hanih</th><th class="num">Valeur totale</th><th class="num">Résultat</th><th class="num">Liquide</th></tr></thead><tbody>${
+    rk.map((r, i) => { const g = r.v - r.h.start, gp = r.h.start ? g / r.h.start : 0;
+      return `<tr data-hid="${r.h.id}" class="${ui.hl === r.h.id ? 'hl' : ''}"><td class="rk">${i < 3 ? `<span class="medal m${i + 1}">${i + 1}</span>` : i + 1}</td><td><b>${esc(r.h.name)}</b></td><td class="num"><b>${money(r.v)}</b></td><td class="num ${dirCls(gp)}">${arrow(gp)} ${pct(gp)}</td><td class="num muted">${money(r.h.cash)}</td></tr>`; }).join('')
+  }</tbody></table>`;
+  const cols = seriesColors();
+  $('#wLegend').innerHTML = rk.slice(0, 3).map((r, i) => `<span><span class="sw" style="background:${cols[r.h.id]}"></span>${i + 1}. ${esc(r.h.name)}</span>`).join('') + (rk.length > 3 ? `<span><span class="sw" style="background:var(--muted);opacity:.5"></span>Les autres Hanihim (survolez une ligne du classement pour la mettre en évidence)</span>` : '');
+  drawWealthChart();
+}
+let wGeom = null;
+function valAt(wh, t) { if (!wh.length || t < wh[0][0]) return null; let lo = 0, hi = wh.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (wh[m][0] <= t) lo = m; else hi = m - 1; } return wh[lo][1]; }
+function drawWealthChart() {
+  const box = $('#wChart'); const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+  const fs = remPx(), rk = ranking(), cols = seriesColors();
+  const series = rk.map(r => { const wh = r.h.wh.slice(); const cur = round2(r.v); if (!wh.length || wh[wh.length - 1][0] < state.market.tick) wh.push([state.market.tick, cur]); else wh[wh.length - 1] = [wh[wh.length - 1][0], cur]; return { h: r.h, wh }; });
+  let x0 = Math.min(...series.map(s => s.wh[0][0])), x1 = Math.max(state.market.tick, x0 + 20);
+  let lo = Infinity, hi = -Infinity;
+  series.forEach(s => s.wh.forEach(p => { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }));
+  lo = Math.min(lo, state.settings.startAmount); hi = Math.max(hi, state.settings.startAmount);
+  const pad = (hi - lo) * 0.08 || 50; hi += pad; lo = Math.max(0, lo - pad);
+  const { ticks, step } = niceTicks(lo, hi, 5);
+  const pl = fs * 4.2, pr = fs * 7.5, pt = fs * 0.8, pb = fs * 1.7;
+  const X = t => pl + (t - x0) / (x1 - x0) * (W - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
+  let g = '';
+  ticks.forEach(v => { if (v < lo || v > hi) return; const y = Y(v).toFixed(1); g += `<line class="grid-l" x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}"/><text class="axis-t" x="${pl - 8}" y="${y}" text-anchor="end" dominant-baseline="middle">${fmtAxis(v, step)}</text>`; });
+  state.market.markers.forEach(mk => { if (mk.kind !== 'day' || mk.tick <= x0 || mk.tick > x1) return; const x = X(mk.tick).toFixed(1); g += `<line x1="${x}" x2="${x}" y1="${pt}" y2="${H - pb}" style="stroke:var(--muted);stroke-dasharray:4 4;opacity:.6"/><text class="axis-t" x="${+x + 5}" y="${H - fs * 0.35}" style="font-weight:700">Jour ${mk.day}</text>`; });
+  const ys = Y(state.settings.startAmount).toFixed(1);
+  g += `<line x1="${pl}" x2="${W - pr}" y1="${ys}" y2="${ys}" style="stroke:var(--muted);stroke-dasharray:2 5;stroke-width:1.5"/><text class="axis-t" x="${pl + 6}" y="${+ys - 6}">Départ ${money0(state.settings.startAmount)}</text>`;
+  const pathOf = wh => wh.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('');
+  // gris d'abord, puis couleurs, puis survol
+  const order = series.slice().sort((a, b) => ((cols[a.h.id] ? 1 : 0) + (ui.hl === a.h.id ? 2 : 0)) - ((cols[b.h.id] ? 1 : 0) + (ui.hl === b.h.id ? 2 : 0)));
+  order.forEach(s => {
+    const c = cols[s.h.id], isH = ui.hl === s.h.id;
+    const st = isH ? `stroke:${c || 'var(--text)'};stroke-width:3.5` : c ? `stroke:${c};stroke-width:2.5` : `stroke:var(--muted);stroke-width:1.5;opacity:${ui.hl ? .18 : .4}`;
+    g += `<path d="${pathOf(s.wh)}" style="fill:none;stroke-linejoin:round;${st}"/>`;
+  });
+  // étiquettes directes (top 3 + survol)
+  const labels = series.filter(s => cols[s.h.id] || ui.hl === s.h.id).map(s => { const l = s.wh[s.wh.length - 1]; return { s, x: X(l[0]), y: Y(l[1]), c: cols[s.h.id] || 'var(--text)' }; }).sort((a, b) => a.y - b.y);
+  const gap = fs * 1.05; for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < gap) labels[i].y = labels[i - 1].y + gap;
+  labels.forEach(L => { const end = L.s.wh[L.s.wh.length - 1]; g += `<circle cx="${X(end[0]).toFixed(1)}" cy="${Y(end[1]).toFixed(1)}" r="4.5" style="fill:${L.c};stroke:var(--surface);stroke-width:2"/><text x="${(L.x + 9).toFixed(1)}" y="${L.y.toFixed(1)}" dominant-baseline="middle" style="fill:var(--text);font-size:.78rem;font-weight:700">${esc(L.s.h.name.length > 11 ? L.s.h.name.slice(0, 10) + '…' : L.s.h.name)}</text>`; });
+  const tip = $('#wTip');
+  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Évolution de la fortune des Hanihim">${g}<g id="wHov"></g></svg>`;
+  box.appendChild(tip);
+  wGeom = { series, X, Y, x0, x1, pl, pr, pt, pb, W, H, cols };
+  drawWHover();
+}
+function drawWHover() {
+  const g = $('#wHov'), tip = $('#wTip'); if (!g || !wGeom) return;
+  const G = wGeom;
+  if (ui.wHover == null || ui.wHover < G.pl || ui.wHover > G.W - G.pr) { g.innerHTML = ''; tip.hidden = true; return; }
+  const t = Math.round(G.x0 + (ui.wHover - G.pl) / (G.W - G.pl - G.pr) * (G.x1 - G.x0));
+  const x = G.X(t);
+  const rows = G.series.map(s => ({ s, v: valAt(s.wh, t) })).filter(r => r.v != null).sort((a, b) => b.v - a.v);
+  g.innerHTML = `<line x1="${x}" x2="${x}" y1="${G.pt}" y2="${G.H - G.pb}" style="stroke:var(--text-2);stroke-width:1;opacity:.6"/>`;
+  tip.hidden = false;
+  tip.innerHTML = `<div class="muted" style="margin-bottom:.2rem">Jour ${dayOfTick(t)}</div>` + rows.slice(0, 10).map(r => `<div class="tr"><span><span class="sw" style="background:${G.cols[r.s.h.id] || 'var(--muted)'}"></span> ${esc(r.s.h.name)}</span><b>${money(r.v)}</b></div>`).join('') + (rows.length > 10 ? `<div class="muted">+ ${rows.length - 10} autres</div>` : '');
+  const tw = tip.offsetWidth;
+  tip.style.left = (x + 14 + tw > G.W ? x - tw - 14 : x + 14) + 'px';
+  tip.style.top = G.pt + 'px';
+}
+
+/* ================== RENDU : HISTORIQUE ================== */
+function renderHistory() {
+  const fh = $('#fHanih'), fs = $('#fStock');
+  const names = new Map(); state.tx.forEach(t => names.set(t.hid, t.name)); state.hanihim.forEach(h => names.set(h.id, h.name));
+  fh.innerHTML = `<option value="">Tous les Hanihim</option>` + [...names].sort((a, b) => a[1].localeCompare(b[1], 'fr')).map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('');
+  fs.innerHTML = `<option value="">Toutes les actions</option>` + DEFS.map(d => `<option value="${d.id}">${esc(fullName(d.id))}</option>`).join('');
+  fh.value = ui.filt.h; fs.value = ui.filt.s; $('#fSide').value = ui.filt.side;
+  const list = state.tx.filter(t => (!ui.filt.h || t.hid === ui.filt.h) && (!ui.filt.s || t.sid === ui.filt.s) && (!ui.filt.side || t.side === ui.filt.side)).slice().reverse();
+  if (!list.length) { $('#histWrap').innerHTML = `<div class="empty-state">${state.tx.length ? 'Aucune transaction ne correspond à ces filtres.' : 'Aucune transaction pour l\'instant. Utilisez « Passer un ordre ».'}</div>`; return; }
+  const shown = list.slice(0, 500);
+  $('#histWrap').innerHTML = `<p class="muted" style="margin:0 0 .5rem">${list.length} transaction${list.length > 1 ? 's' : ''}${list.length > 500 ? ' (les 500 plus récentes sont affichées, l\'export contient tout)' : ''}</p>
+  <table><thead><tr><th>Heure</th><th>Jour</th><th>Hanih</th><th>Opération</th><th>Action</th><th class="num">Quantité</th><th class="num">Prix</th><th class="num">Total</th><th class="num">Gain sur la vente</th><th class="num">Argent après</th></tr></thead><tbody>${
+    shown.map(t => `<tr><td class="num" style="text-align:left">${dateStr(t.ts)} ${timeStr(t.ts)}</td><td>${t.day}</td><td><b>${esc(t.name)}</b></td><td><span class="op ${t.side}">${t.side === 'buy' ? 'Achat' : 'Vente'}</span></td><td>${esc(t.sname)}</td><td class="num">${t.qty}</td><td class="num">${money(t.price)}</td><td class="num">${money(t.total)}</td><td class="num ${t.pnl == null ? '' : dirCls(t.pnl)}">${t.pnl == null ? '—' : (t.pnl > 0 ? '+' : '') + money(t.pnl)}</td><td class="num">${money(t.cashAfter)}</td></tr>`).join('')
+  }</tbody></table>`;
+}
+
+/* ================== RENDU : MADRIH ================== */
+function renderMadrih() {
+  const m = state.market, st = state.settings;
+  const dayDesc = { 1: 'Tout va bien : presque tout monte, avec quelques petites baisses.', 2: 'Ça descend : le marché est nerveux.', 3: 'Grand crash, au moment que vous choisissez.' };
+  const crashState = m.day !== 3 ? 'Disponible uniquement pendant le Jour 3.' : m.crash.left > 0 ? 'Krach en cours…' : m.crash.started ? 'Le krach a eu lieu.' : 'Prêt. Le marché s\'effondrera en quelques secondes.';
+  const dg = m.degel;
+  const degelHTML = dg.resolved
+    ? `<p>🏆 Les <b>${esc(dg.winner)}</b> ont gagné le Degel Maha. Leur action vaut ${money(dg.payout)}, les autres valent 0.</p>`
+    : `<label class="field"><span>Kvoutsa gagnante</span><select class="input" id="dgK">${KVOUTSOT.map(k => `<option>${k}</option>`).join('')}</select></label>
+       <label class="field"><span>Nouvelle valeur de son action (le bonus)</span><input class="input" id="dgP" type="number" min="1" step="1"></label>
+       <p class="hint" id="dgPrev"></p>
+       <button class="btn primary" id="dgGo">🏆 Annoncer le gagnant</button>`;
+  $('#madrihGrid').innerHTML = `
+  <div class="card">
+    <h2>Journée de bourse</h2>
+    <div class="days">${[1, 2, 3].map(n => `<button class="daycard${m.day === n ? ' cur' : ''}" data-day="${n}">${m.day === n ? '<span class="now">En cours</span>' : ''}<b>Jour ${n}</b><small>${dayDesc[n]}</small></button>`).join('')}</div>
+    <p class="hint">Cliquez sur un jour pour le commencer. Les prix repartent toujours des prix de fin de la veille.</p>
+    <button class="crash-btn" id="crashBtn" ${m.day === 3 && !m.crash.started ? '' : 'disabled'}>💥 Déclencher le crash</button>
+    <p class="hint" style="margin:0">${crashState}</p>
+  </div>
+  <div class="card">
+    <h2>Marché</h2>
+    <div class="row"><button class="btn ${m.running ? '' : 'primary'}" id="mPause">${m.running ? '⏸ Mettre en pause' : '▶ Lancer le marché'}</button>
+      <label class="row"><span>Vitesse</span><select class="input" id="mSpeed">${Object.keys(SPEEDS).map(k => `<option value="${k}">${{ lent: 'Lent (6 s)', normal: 'Normal (3 s)', rapide: 'Rapide (1,5 s)', turbo: 'Turbo (0,75 s)' }[k]}</option>`).join('')}</select></label></div>
+    <label class="field"><span>Flashs info automatiques</span><select class="input" id="mFreq"><option value="off">Désactivés</option><option value="rare">Rares (environ toutes les 3 min)</option><option value="normal">Normaux (environ toutes les 1 min 30)</option><option value="frequent">Fréquents (environ toutes les 40 s)</option></select></label>
+    <button class="btn" id="mFlash">⚡ Lancer un flash info au hasard</button>
+    <p class="hint">Raccourcis : <span class="kbd">Espace</span> pause / reprendre · <span class="kbd">O</span> passer un ordre · <span class="kbd">F</span> flash info.</p>
+    <p class="hint">Astuce projecteur : le bouton 🖥 ouvre un 2e écran (sans boutons) à mettre sur le projecteur, pendant que vous passez les ordres ici.</p>
+  </div>
+  <div class="card">
+    <h2>Flash info personnalisé</h2>
+    <label class="field"><span>Texte du flash</span><textarea class="input" id="cText" rows="2" placeholder="Ex. : Le Madrih a trouvé un trésor dans le local du Ken !"></textarea></label>
+    <div class="row">
+      <label class="field" style="flex:2"><span>Action concernée</span><select class="input" id="cTarget"><option value="ALL">Tout le marché</option>${DEFS.map(d => `<option value="${d.id}">${esc(fullName(d.id))}</option>`).join('')}</select></label>
+      <label class="field" style="flex:1"><span>Effet en %</span><input class="input" id="cPct" type="number" step="1" value="10"></label>
+    </div>
+    <p class="hint">Un nombre négatif fait baisser l'action (ex. -20).</p>
+    <button class="btn primary" id="cGo">Diffuser le flash</button>
+  </div>
+  <div class="card">
+    <h2>Degel Maha : annoncer le gagnant</h2>
+    ${degelHTML}
+  </div>
+  <div class="card">
+    <h2>Réglages</h2>
+    <div class="row"><label class="field" style="flex:1"><span>Montant de départ</span><input class="input" id="sAmount" type="number" min="1" step="1" value="${st.startAmount}"></label>
+      <label class="field" style="flex:1"><span>Symbole de la monnaie</span><input class="input" id="sCur" maxlength="6" value="${esc(st.currency)}"></label></div>
+    <p class="hint">Le montant de départ s'applique aux nouveaux Hanihim et à ceux qui n'ont encore rien acheté ni vendu.</p>
+  </div>
+  <div class="card">
+    <h2>Exporter les résultats</h2>
+    <p class="hint" style="margin:0">Fichiers lisibles dans Excel (séparateur point-virgule) ou dans le navigateur.</p>
+    <div class="row">
+      <button class="btn" id="exRank">Classement (CSV)</button>
+      <button class="btn" id="exHist">Historique (CSV)</button>
+      <button class="btn" id="exPort">Portefeuilles (CSV)</button>
+      <button class="btn primary" id="exRep">Rapport complet (HTML)</button>
+    </div>
+    <h3 style="margin-top:.4rem">Sauvegarde</h3>
+    <p class="hint" style="margin:0">Tout est sauvegardé automatiquement dans ce navigateur. Pour changer d'ordinateur ou de navigateur, exportez une sauvegarde puis importez-la sur l'autre.</p>
+    <div class="row"><button class="btn" id="bkOut">Exporter une sauvegarde</button><button class="btn" id="bkIn">Importer une sauvegarde</button></div>
+  </div>
+  <div class="card danger-zone">
+    <h2>Tout remettre à zéro</h2>
+    <p class="hint" style="margin:0">Efface les Hanihim, l'argent, les actions, les prix et l'historique. Pensez à exporter les résultats avant.</p>
+    <button class="btn danger" id="resetBtn">Tout remettre à zéro</button>
+  </div>`;
+  $('#mSpeed').value = st.speed; $('#mFreq').value = st.flashFreq;
+  if (!dg.resolved) { const k = $('#dgK'); const upd = () => { const s = S('DM_' + k.value.toUpperCase()); $('#dgP').value = Math.max(150, Math.round(s.price * 5)); updDegelPrev(); }; k.onchange = upd; $('#dgP').oninput = updDegelPrev; upd(); }
+}
+function updDegelPrev() {
+  const k = $('#dgK'), p = $('#dgP'), out = $('#dgPrev'); if (!k || !p || !out) return;
+  const sid = 'DM_' + k.value.toUpperCase(), s = S(sid), h = holders(sid), v = Number(p.value) || 0;
+  out.textContent = `Prix actuel : ${money(s.price)} (bonus ×${s.price > 0 ? nf2.format(v / s.price) : '—'}). ${h.n} Hanih${h.n > 1 ? 'im' : ''} possède${h.n > 1 ? 'nt' : ''} ${h.q} action${h.q > 1 ? 's' : ''} ${k.value} → ${money(h.q * v)} au total.`;
+}
+
+/* ================== RENDU GLOBAL ================== */
+function renderView() {
+  ['marche', 'hanihim', 'classement', 'historique', 'madrih'].forEach(v => { $('#view-' + v).hidden = v !== ui.view; });
+  if (ui.view === 'marche') renderMarket();
+  else if (ui.view === 'hanihim') renderHanihim();
+  else if (ui.view === 'classement') renderRanking();
+  else if (ui.view === 'historique') renderHistory();
+  else if (ui.view === 'madrih') renderMadrih();
+}
+function renderAll() { renderHeader(); renderTicker(); renderView(); updateOrder(); }
+function renderTick() {
+  renderHeader(); renderTicker();
+  if (ui.view === 'madrih') updDegelPrev(); else if (ui.view !== 'historique') renderView();
+  updateOrder();
+}
+function switchView(v) {
+  if (VIEWER && !['marche', 'classement'].includes(v)) return;
+  ui.view = v; prefs.view = v; savePrefs();
+  renderHeader(); renderView();
+}
+
+/* ================== BANNIÈRES ================== */
+let flashTimer = null;
+function showBannerIfNew() {
+  const b = state.banner; if (!b || b.id === ui.lastBanner) return;
+  ui.lastBanner = b.id;
+  if (Date.now() - b.ts > 20000) return;
+  if (b.kind === 'flash') {
+    const f = $('#flash');
+    f.className = 'flash ' + dirCls(b.pct);
+    const tgt = b.target === 'ALL' ? 'Tout le marché' : fullName(b.target);
+    f.innerHTML = `<span class="lbl">FLASH INFO</span><span class="txt">${esc(b.text)}</span><span class="eff ${dirCls(b.pct)}">${arrow(b.pct)} ${pct(b.pct)}<small>${esc(tgt)}</small></span><button class="x" aria-label="Fermer">✕</button>`;
+    f.hidden = false; f.style.animation = 'none'; void f.offsetWidth; f.style.animation = '';
+    clearTimeout(flashTimer); flashTimer = setTimeout(() => f.hidden = true, 9000);
+  } else {
+    const o = $('#overlay');
+    o.className = 'overlay ov-' + b.kind;
+    o.innerHTML = `<div class="ov-card"><div class="ov-title">${esc(b.title)}</div><div class="ov-text">${esc(b.text)}</div><div class="ov-hint">Cliquez n'importe où pour fermer</div></div>`;
+    o.hidden = false;
+    clearTimeout(o._t); o._t = setTimeout(() => o.hidden = true, b.kind === 'degel' ? 14000 : 9000);
+    if (b.kind === 'degel') confetti();
+  }
+}
+function confetti() {
+  const cols = ['#f2c14e', '#3987e5', '#d95926', '#199e70', '#e87ba4', '#ffffff'];
+  for (let i = 0; i < 140; i++) {
+    const c = document.createElement('div'); c.className = 'confetti';
+    c.style.left = rand(0, 100) + 'vw'; c.style.background = pick(cols);
+    c.style.animationDuration = rand(2.5, 5.5) + 's'; c.style.animationDelay = rand(0, 1.5) + 's';
+    c.style.transform = `rotate(${rand(0, 360)}deg)`;
+    document.body.appendChild(c); setTimeout(() => c.remove(), 7500);
+  }
+}
+
+/* ================== FENÊTRES : DIALOGUE, ORDRE, TOAST ================== */
+function toast(msg, kind = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), kind === 'err' ? 6000 : 4000);
+}
+function dialog({ title, body = '', ok = 'OK', cancel = 'Annuler', danger = false, input = null }) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div'); wrap.className = 'modal-backdrop'; wrap.dataset.dialog = '1';
+    wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlgT"><div class="modal-head"><h2 id="dlgT">${title}</h2></div>${body ? `<div class="modal-body">${body}</div>` : ''}${input ? `<input class="input" id="dlgIn" value="${esc(input.value || '')}">` : ''}<div class="modal-actions">${cancel ? `<button class="btn" data-a="no">${esc(cancel)}</button>` : ''}<button class="btn ${danger ? 'danger' : 'primary'}" data-a="yes">${esc(ok)}</button></div></div>`;
+    document.body.appendChild(wrap);
+    const inp = wrap.querySelector('#dlgIn');
+    const done = v => { wrap.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+      else if (e.key === 'Enter' && inp && document.activeElement === inp) { e.preventDefault(); e.stopPropagation(); done(inp.value); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    wrap.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a) done(a.dataset.a === 'yes' ? (inp ? inp.value : true) : null); else if (e.target === wrap) done(null); });
+    setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else wrap.querySelector(danger ? '[data-a=no]' : '[data-a=yes]').focus(); }, 0);
+  });
+}
+
+let order = null;
+function openOrder(pre = {}) {
+  if (guard()) return;
+  if (!state.hanihim.length) { toast("Ajoutez d'abord des Hanihim dans l'onglet Hanihim.", 'err'); switchView('hanihim'); setTimeout(() => $('#addName')?.focus(), 50); return; }
+  closeOrder();
+  const hid = pre.hid || (state.hanihim.some(h => h.id === ui.lastOrderHid) ? ui.lastOrderHid : state.hanihim[0].id);
+  order = { hid, sid: pre.sid || state.selected, side: pre.side || 'buy' };
+  const wrap = document.createElement('div'); wrap.className = 'modal-backdrop'; wrap.id = 'orderModal';
+  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="oT">
+    <div class="modal-head"><h2 id="oT">Passer un ordre</h2><button class="btn icon ghost" data-close aria-label="Fermer">✕</button></div>
+    <div class="side-toggle"><button class="buy" data-side="buy">Acheter</button><button class="sell" data-side="sell">Vendre</button></div>
+    <label class="field"><span>Hanih</span><select class="input" id="oHanih"></select></label>
+    <label class="field"><span>Action</span><select class="input" id="oStock"><optgroup label="Marché principal">${MAIN_IDS.map(id => `<option value="${id}">${esc(DEF[id].name)}</option>`).join('')}</optgroup><optgroup label="Degel Maha">${DEGEL_IDS.map(id => `<option value="${id}">${esc(fullName(id))}</option>`).join('')}</optgroup></select></label>
+    <div class="field"><span>Quantité</span><div class="qty"><button class="btn" data-q="-1" aria-label="Moins">−</button><input class="input" id="oQty" type="number" min="1" step="1" value="1" aria-label="Quantité"><button class="btn" data-q="1" aria-label="Plus">+</button><button class="btn ghost" data-q="max">Max</button></div></div>
+    <div class="order-sum" id="oSum"></div>
+    <div class="order-err" id="oErr" role="alert"></div>
+    <button class="btn big" id="oGo"></button>
+    <div class="order-ok" id="oOk" role="status"></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  fillOrderHanihim();
+  $('#oStock').value = order.sid;
+  wrap.addEventListener('click', e => {
+    if (e.target === wrap || e.target.closest('[data-close]')) return closeOrder();
+    const sd = e.target.closest('[data-side]'); if (sd) { order.side = sd.dataset.side; $('#oOk').textContent = ''; updateOrder(); return; }
+    const q = e.target.closest('[data-q]');
+    if (q) { const inp = $('#oQty'); let v = parseInt(inp.value, 10) || 0; v = q.dataset.q === 'max' ? Math.max(1, maxQty()) : Math.max(1, v + Number(q.dataset.q)); inp.value = v; updateOrder(); }
+  });
+  $('#oHanih').onchange = e => { order.hid = e.target.value; ui.lastOrderHid = order.hid; $('#oOk').textContent = ''; updateOrder(); };
+  $('#oStock').onchange = e => { order.sid = e.target.value; $('#oOk').textContent = ''; updateOrder(); };
+  $('#oQty').oninput = () => { $('#oOk').textContent = ''; updateOrder(); };
+  $('#oQty').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submitOrder(); } };
+  $('#oGo').onclick = submitOrder;
+  updateOrder();
+  setTimeout(() => $('#oHanih')?.focus(), 0);
+}
+function fillOrderHanihim() {
+  const sel = $('#oHanih'); if (!sel) return;
+  sel.innerHTML = state.hanihim.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(h => `<option value="${h.id}">${esc(h.name)} — ${money(h.cash)}</option>`).join('');
+  sel.value = order.hid;
+}
+function closeOrder() { const m = $('#orderModal'); if (m) m.remove(); order = null; }
+function maxQty() {
+  const h = state.hanihim.find(x => x.id === order.hid), s = S(order.sid); if (!h) return 0;
+  return order.side === 'buy' ? (s.price > 0 ? Math.floor((h.cash + 1e-9) / s.price) : 0) : (h.hold[order.sid] || 0);
+}
+function updateOrder() {
+  if (!order || !$('#orderModal')) return;
+  const h = state.hanihim.find(x => x.id === order.hid);
+  if (!h) { closeOrder(); return; }
+  document.querySelectorAll('#orderModal [data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === order.side));
+  const s = S(order.sid), c = chg(s), q = parseInt($('#oQty').value, 10) || 0, total = round2(s.price * q), held = h.hold[order.sid] || 0;
+  const buy = order.side === 'buy';
+  const after = buy ? h.cash - total : h.cash + total;
+  let rows = [['Prix actuel', `${money(s.price)} <span class="${dirCls(c)}" style="font-size:.85rem">${arrow(c)} ${pct(c)}</span>`],
+    ['Argent de ' + esc(h.name), money(h.cash)],
+    [esc(h.name) + ' possède', `${held} action${held > 1 ? 's' : ''}`],
+    [buy ? 'Total à payer' : 'Total reçu', `<span class="big">${money(total)}</span>`],
+    ['Argent après', `<span class="${after < 0 ? 'down' : ''}">${money(after)}</span>`]];
+  if (!buy && held && q) { const avg = (h.cost[order.sid] || 0) / held, pv = total - avg * Math.min(q, held); rows.push(['Gain sur la vente', `<span class="${dirCls(pv)}">${pv > 0 ? '+' : ''}${money(pv)}</span>`]); }
+  $('#oSum').innerHTML = rows.map(([l, v]) => `<span class="l">${l}</span><span class="v">${v}</span>`).join('');
+  const go = $('#oGo');
+  go.className = 'btn big ' + (buy ? 'buy' : 'sell');
+  go.textContent = `${buy ? 'Acheter' : 'Vendre'} ${q || 0} × ${fullName(order.sid)}`;
+  let warn = '';
+  if (buy) { const why = canBuy(order.sid); if (why) warn = why; else if (q && total > h.cash + 1e-9) warn = `Pas assez d'argent (maximum : ${maxQty()}).`; }
+  else if (q > held) warn = held ? `${h.name} n'a que ${held} action${held > 1 ? 's' : ''}.` : `${h.name} ne possède pas cette action.`;
+  go.disabled = !!warn || q < 1;
+  $('#oErr').textContent = warn;
+}
+function submitOrder() {
+  if (!order) return;
+  const q = parseInt($('#oQty').value, 10);
+  const r = trade(order.hid, order.sid, q, order.side);
+  if (!r.ok) { $('#oErr').textContent = r.msg; $('#oOk').textContent = ''; return; }
+  ui.lastOrderHid = order.hid;
+  toast('✔ ' + r.msg, 'ok');
+  fillOrderHanihim();
+  $('#oQty').value = 1;
+  $('#oOk').textContent = '✔ ' + r.msg;
+  updateOrder();
+  $('#oHanih').focus();
+}
+
+/* ================== EXPORTS ================== */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const csvNum = v => String(round2(v)).replace('.', ',');
+function csv(rows) { return '﻿' + rows.map(r => r.map(c => { const s = String(c ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';')).join('\r\n'); }
+function download(name, content, type) {
+  const blob = new Blob([content], { type }); const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const holdText = h => Object.entries(h.hold).map(([sid, q]) => `${fullName(sid)} ×${q}`).join(', ');
+function exportRanking() {
+  const rows = [['Rang', 'Hanih', 'Valeur totale', 'Argent liquide', 'Valeur des actions', 'Montant de départ', 'Gain / perte', 'Gain / perte (%)', 'Nombre de transactions', 'Actions détenues']];
+  ranking().forEach((r, i) => rows.push([i + 1, r.h.name, csvNum(r.v), csvNum(r.h.cash), csvNum(r.sv), csvNum(r.h.start), csvNum(r.v - r.h.start), csvNum(r.h.start ? (r.v - r.h.start) / r.h.start * 100 : 0), state.tx.filter(t => t.hid === r.h.id).length, holdText(r.h)]));
+  download(`bourse-classement-${today()}.csv`, csv(rows), 'text/csv;charset=utf-8');
+}
+function exportHistory() {
+  const rows = [['Date', 'Heure', 'Jour', 'Hanih', 'Opération', 'Action', 'Quantité', 'Prix unitaire', 'Total', 'Gain sur la vente', 'Argent après']];
+  state.tx.forEach(t => rows.push([dateStr(t.ts), timeStr(t.ts), t.day, t.name, t.side === 'buy' ? 'Achat' : 'Vente', t.sname, t.qty, csvNum(t.price), csvNum(t.total), t.pnl == null ? '' : csvNum(t.pnl), csvNum(t.cashAfter)]));
+  download(`bourse-historique-${today()}.csv`, csv(rows), 'text/csv;charset=utf-8');
+}
+function exportPortfolios() {
+  const rows = [['Hanih', 'Action', 'Quantité', "Prix moyen d'achat", 'Prix actuel', 'Valeur', 'Plus / moins-value']];
+  state.hanihim.forEach(h => { const e = Object.entries(h.hold); if (!e.length) rows.push([h.name, '(aucune action)', 0, '', '', '', '']); e.forEach(([sid, q]) => { const avg = (h.cost[sid] || 0) / q, cur = S(sid).price; rows.push([h.name, fullName(sid), q, csvNum(avg), csvNum(cur), csvNum(cur * q), csvNum((cur - avg) * q)]); }); });
+  download(`bourse-portefeuilles-${today()}.csv`, csv(rows), 'text/csv;charset=utf-8');
+}
+function exportReport() {
+  const rk = ranking();
+  const secs = rk.map((r, i) => {
+    const tx = state.tx.filter(t => t.hid === r.h.id), g = r.v - r.h.start, gp = r.h.start ? g / r.h.start : 0;
+    const e = Object.entries(r.h.hold);
+    const buys = tx.filter(t => t.side === 'buy').reduce((a, t) => a + t.total, 0), sells = tx.filter(t => t.side === 'sell').reduce((a, t) => a + t.total, 0);
+    return `<section><h2>${i + 1}. ${esc(r.h.name)} <span class="${gp >= 0 ? 'up' : 'down'}">${money(r.v)} (${pct(gp)})</span></h2>
+      <p>Départ : ${money(r.h.start)} · Argent liquide : ${money(r.h.cash)} · Actions : ${money(r.sv)} · ${tx.length} transaction(s) · Acheté pour ${money(buys)} · Vendu pour ${money(sells)}</p>
+      <p><b>Possède encore :</b> ${e.length ? e.map(([sid, q]) => `${esc(fullName(sid))} ×${q}`).join(', ') : 'aucune action'}</p>
+      ${tx.length ? `<table><tr><th>Quand</th><th>Jour</th><th>Opération</th><th>Action</th><th>Qté</th><th>Prix</th><th>Total</th><th>Gain sur la vente</th></tr>${tx.map(t => `<tr><td>${dateStr(t.ts)} ${timeStr(t.ts)}</td><td>${t.day}</td><td>${t.side === 'buy' ? 'Achat' : 'Vente'}</td><td>${esc(t.sname)}</td><td>${t.qty}</td><td>${money(t.price)}</td><td>${money(t.total)}</td><td>${t.pnl == null ? '—' : money(t.pnl)}</td></tr>`).join('')}</table>` : '<p><i>Aucune transaction.</i></p>'}
+    </section>`;
+  }).join('');
+  const prices = DEFS.map(d => { const s = S(d.id), t = s.first > 0 ? (s.price - s.first) / s.first : 0; return `<tr><td>${esc(fullName(d.id))}</td><td>${money(s.first)}</td><td>${money(s.price)}</td><td class="${t >= 0 ? 'up' : 'down'}">${pct(t)}</td></tr>`; }).join('');
+  const dg = state.market.degel;
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport Bourse de la Hanoar ${today()}</title><style>body{font-family:system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#111}h1{margin-bottom:.2rem}h2{font-size:1.15rem;margin-top:2rem;border-bottom:2px solid #ddd;padding-bottom:.3rem}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e5e5e5;padding:.3rem .4rem;text-align:left}.up{color:#0b8a3e}.down{color:#c93434}section{page-break-inside:avoid}</style></head><body>
+    <h1>Bourse de la Hanoar — rapport</h1><p>Exporté le ${dateStr(Date.now())} à ${timeStr(Date.now())} · Jour ${state.market.day} · ${state.hanihim.length} Hanihim · ${state.tx.length} transactions${dg.resolved ? ` · Degel Maha gagné par les ${esc(dg.winner)}` : ''}</p>
+    <h2>Classement</h2><table><tr><th>#</th><th>Hanih</th><th>Valeur totale</th><th>Résultat</th></tr>${rk.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.h.name)}</td><td>${money(r.v)}</td><td class="${r.v >= r.h.start ? 'up' : 'down'}">${money(r.v - r.h.start)} (${pct(r.h.start ? (r.v - r.h.start) / r.h.start : 0)})</td></tr>`).join('')}</table>
+    <h2>Les actions</h2><table><tr><th>Action</th><th>Prix au Jour 1</th><th>Prix final</th><th>Évolution</th></tr>${prices}</table>
+    <h2 style="border:0;margin-top:2.5rem">Détail par Hanih</h2>${secs}</body></html>`;
+  download(`bourse-rapport-${today()}.html`, html, 'text/html;charset=utf-8');
+}
+function exportBackup() { download(`bourse-sauvegarde-${today()}.json`, JSON.stringify(state), 'application/json'); }
+async function importBackup(file) {
+  if (guard()) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { toast("Ce fichier n'est pas une sauvegarde valide.", 'err'); return; }
+  if (!data || !data.stocks || !data.market || !Array.isArray(data.hanihim)) { toast("Ce fichier n'est pas une sauvegarde de la Bourse de la Hanoar.", 'err'); return; }
+  const ok = await dialog({ title: 'Importer cette sauvegarde ?', body: `<p>Elle contient ${data.hanihim.length} Hanihim et ${(data.tx || []).length} transactions (Jour ${data.market.day}). Tout ce qui est dans ce navigateur sera remplacé.</p>`, ok: 'Importer', danger: true });
+  if (!ok) return;
+  state = migrate(data); state.market.running = false; ui.lastBanner = state.banner?.id;
+  save(); schedule(); renderAll(); toast('Sauvegarde importée.', 'ok');
+}
+async function resetAll() {
+  if (guard()) return;
+  const ok = await dialog({ title: 'Tout remettre à zéro ?', body: '<p>Tous les Hanihim, leur argent, leurs actions, les prix et l\'historique seront effacés. Impossible de revenir en arrière.</p><p>Pensez à exporter les résultats avant.</p>', ok: 'Oui, tout effacer', danger: true });
+  if (!ok) return;
+  const keep = { startAmount: state.settings.startAmount, currency: state.settings.currency, speed: state.settings.speed, flashFreq: state.settings.flashFreq };
+  state = freshState(keep); ui.expanded.clear(); ui.hl = null; ui.lastBanner = null; ui.filt = { h: '', s: '', side: '' };
+  closeOrder(); save(); schedule(); renderAll(); toast('Tout a été remis à zéro.', 'ok');
+}
+
+/* ================== ÉVÉNEMENTS ================== */
+function bind() {
+  $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) switchView(b.dataset.view); });
+  $('#btnPause').onclick = () => setRunning(!state.market.running);
+  $('#speedSel').onchange = e => { if (guard()) return; state.settings.speed = e.target.value; save(); schedule(); };
+  $('#btnFlash').onclick = () => { if (!guard()) randomFlash(); };
+  $('#btnOrder').onclick = () => openOrder();
+  $('#btnScreen').onclick = () => { const w = window.open(location.href.split('#')[0] + '#ecran', 'hh-ecran', 'width=1280,height=800'); if (!w) toast('Le navigateur a bloqué la fenêtre. Autorisez les fenêtres pop-up.', 'err'); };
+  $('#btnFull').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
+  $('#btnTheme').onclick = () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = prefs.theme; savePrefs(); renderView(); };
+  $('#btnTake').onclick = takeControl;
+  $('#overlay').onclick = () => $('#overlay').hidden = true;
+  $('#flash').addEventListener('click', e => { if (e.target.closest('.x')) $('#flash').hidden = true; });
+
+  // marché
+  $('#stockList').addEventListener('click', e => {
+    const r = e.target.closest('[data-sid]'); if (!r) return;
+    if (VIEWER) ui.viewerSel = r.dataset.sid;
+    else { state.selected = r.dataset.sid; saveSoon(); }
+    ui.bigHover = null; renderMarket();
+  });
+  $('#rangeSeg').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; ui.range = b.dataset.r; prefs.range = ui.range; savePrefs(); renderMarket(); });
+  const big = $('#bigChart');
+  big.addEventListener('mousemove', e => { const r = big.getBoundingClientRect(); ui.bigHover = e.clientX - r.left; drawBigHover(); });
+  big.addEventListener('mouseleave', () => { ui.bigHover = null; drawBigHover(); });
+  const wc = $('#wChart');
+  wc.addEventListener('mousemove', e => { const r = wc.getBoundingClientRect(); ui.wHover = e.clientX - r.left; drawWHover(); });
+  wc.addEventListener('mouseleave', () => { ui.wHover = null; drawWHover(); });
+  $('#rankWrap').addEventListener('mouseover', e => { const tr = e.target.closest('tr[data-hid]'); const id = tr ? tr.dataset.hid : null; if (id !== ui.hl) { ui.hl = id; renderRanking(); } });
+  $('#rankWrap').addEventListener('mouseleave', () => { if (ui.hl) { ui.hl = null; renderRanking(); } });
+
+  // Hanihim
+  $('#addForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#addName').value; if (!v.trim()) return; addHanihim(v); $('#addName').value = ''; $('#addName').focus(); });
+  $('#startAmount').addEventListener('change', e => setStartAmount(e.target.value));
+  $('#hTableWrap').addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const hid = b.dataset.hid;
+    const a = b.dataset.act;
+    if (a === 'toggle') { ui.expanded.has(hid) ? ui.expanded.delete(hid) : ui.expanded.add(hid); renderHanihim(); }
+    else if (a === 'buy' || a === 'sell') { const h = state.hanihim.find(x => x.id === hid); const sid = a === 'sell' && h && !h.hold[state.selected] && Object.keys(h.hold)[0] ? Object.keys(h.hold)[0] : state.selected; openOrder({ hid, side: a, sid }); }
+    else if (a === 'rename') renameHanih(hid);
+    else if (a === 'del') deleteHanih(hid);
+    else if (a === 'hist') { ui.filt = { h: hid, s: '', side: '' }; switchView('historique'); }
+  });
+
+  // historique
+  $('#fHanih').onchange = e => { ui.filt.h = e.target.value; renderHistory(); };
+  $('#fStock').onchange = e => { ui.filt.s = e.target.value; renderHistory(); };
+  $('#fSide').onchange = e => { ui.filt.side = e.target.value; renderHistory(); };
+
+  // Madrih
+  $('#madrihGrid').addEventListener('click', e => {
+    const t = e.target;
+    const day = t.closest('[data-day]'); if (day) return startDay(Number(day.dataset.day));
+    const id = t.closest('button')?.id;
+    if (id === 'crashBtn') triggerCrash();
+    else if (id === 'mPause') setRunning(!state.market.running);
+    else if (id === 'mFlash') { if (!guard()) randomFlash(); }
+    else if (id === 'cGo') {
+      if (guard()) return;
+      const text = $('#cText').value.trim(), p = Number($('#cPct').value) / 100, tg = $('#cTarget').value;
+      if (!text) { toast('Écrivez le texte du flash.', 'err'); return; }
+      if (!isFinite(p) || p <= -1) { toast("L'effet doit être plus grand que -100 %.", 'err'); return; }
+      if (tg !== 'ALL' && DEF[tg].group === 'degel' && state.market.degel.resolved) { toast('Le Degel Maha est terminé : cette action ne bouge plus.', 'err'); return; }
+      doFlash(text, tg, p); $('#cText').value = ''; save(); renderTick(); toast('Flash diffusé.', 'ok');
+    }
+    else if (id === 'dgGo') { const v = Number($('#dgP').value); if (!(v > 0)) { toast('Indiquez une valeur plus grande que 0.', 'err'); return; } resolveDegel($('#dgK').value, v); }
+    else if (id === 'exRank') exportRanking();
+    else if (id === 'exHist') exportHistory();
+    else if (id === 'exPort') exportPortfolios();
+    else if (id === 'exRep') exportReport();
+    else if (id === 'bkOut') exportBackup();
+    else if (id === 'bkIn') $('#importFile').click();
+    else if (id === 'resetBtn') resetAll();
+  });
+  $('#madrihGrid').addEventListener('change', e => {
+    const id = e.target.id;
+    if (guard()) return;
+    if (id === 'mSpeed') { state.settings.speed = e.target.value; save(); schedule(); renderHeader(); }
+    else if (id === 'mFreq') { state.settings.flashFreq = e.target.value; save(); }
+    else if (id === 'sAmount') setStartAmount(e.target.value);
+    else if (id === 'sCur') { state.settings.currency = e.target.value.trim(); save(); renderHeader(); renderTicker(); }
+  });
+  $('#importFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
+
+  // clavier
+  document.addEventListener('keydown', e => {
+    if (document.querySelector('[data-dialog]')) return;
+    if (e.key === 'Escape') { if ($('#orderModal')) closeOrder(); $('#overlay').hidden = true; $('#flash').hidden = true; return; }
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (['input', 'textarea', 'select', 'button'].includes(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ($('#orderModal') || readOnly()) return;
+    if (e.key === ' ') { e.preventDefault(); setRunning(!state.market.running); }
+    else if (e.key === 'o' || e.key === 'O') { e.preventDefault(); openOrder(); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); randomFlash(); }
+  });
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderView, 120); });
+  window.addEventListener('beforeunload', () => { if (saveTimer) save(); });
+}
+
+/* ================== SYNCHRO ENTRE FENÊTRES ================== */
+function becomePassive() {
+  passive = true; clearTimeout(timer); closeOrder();
+  $('#passiveBar').hidden = false;
+  reloadFromStorage();
+}
+function reloadFromStorage() {
+  if (state) snapshotPrev();
+  state = loadFromStorage();
+  renderAll(); showBannerIfNew();
+}
+function takeControl() {
+  passive = false; $('#passiveBar').hidden = true;
+  state = loadFromStorage();
+  save(); schedule(); renderAll();
+  toast('Cette fenêtre pilote maintenant la bourse.', 'ok');
+}
+function pollStorage() {
+  let st; try { st = localStorage.getItem(STAMP); } catch (e) { return; }
+  if (!st || st === lastStamp) return;
+  lastStamp = st;
+  const wid = st.split('|')[1];
+  if (wid === MY_ID) return;
+  if (VIEWER || passive) reloadFromStorage();
+  else becomePassive();
+}
+
+/* ================== DÉMARRAGE ================== */
+document.documentElement.dataset.theme = prefs.theme;
+if (VIEWER) { document.body.classList.add('viewer'); document.title = 'Écran — Bourse de la Hanoar'; }
+state = loadFromStorage();
+ui.lastBanner = state.banner?.id ?? null;
+ui.lastMainSel = state.selected;
+try { lastStamp = localStorage.getItem(STAMP); } catch (e) {}
+if (!VIEWER) {
+  state.market.running = false;      // après un rechargement, le marché attend que le Madrih le relance
+  if (state.market.crash.left > 0) state.market.crash.left = 0;
+  save();
+}
+bind();
+renderAll();
+schedule();
+setInterval(pollStorage, 800);
+window.addEventListener('storage', e => { if (e.key === STAMP) pollStorage(); });
+if (!storageOK) toast("Attention : ce navigateur ne permet pas la sauvegarde automatique. Exportez une sauvegarde régulièrement.", 'err');
+})();
+</script>
+</body>
+</html>
