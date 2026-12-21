@@ -212,10 +212,23 @@ tr.detail td{background:var(--surface-2)}
 .modal-body{color:var(--text-2)}
 .modal-body p{margin:.3rem 0}
 .modal-actions{display:flex;justify-content:flex-end;gap:.5rem;margin-top:.2rem}
-.side-toggle{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
-.side-toggle button{padding:.65rem;border-radius:.6rem;border:2px solid var(--border);background:var(--surface-2);font-weight:800;font-size:1.05rem;cursor:pointer}
-.side-toggle button.on.buy{background:var(--up);border-color:var(--up);color:#fff}
-.side-toggle button.on.sell{background:var(--down);border-color:var(--down);color:#fff}
+.order-modal{width:min(44rem,100%)}
+.order-modal .o-title{font-size:1.6rem}
+.order-modal.buy .o-title{color:var(--up)} .order-modal.sell .o-title{color:var(--down)}
+.o-name{font-size:1.2rem;font-weight:700;padding:.6rem .7rem}
+.o-cash{font-size:.9rem;color:var(--text-2);min-height:1.2em}
+.o-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.4rem}
+.o-tile{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;text-align:left;background:var(--surface-2);border:2px solid var(--border);border-radius:.6rem;padding:.45rem .6rem;cursor:pointer;min-width:0}
+.o-tile:hover{border-color:var(--muted)}
+.o-tile.on{border-color:var(--accent);background:var(--surface-3)}
+.o-tile.off{opacity:.4}
+.o-tn{font-weight:700;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.o-tp{font-variant-numeric:tabular-nums;font-weight:800}
+.o-th{font-size:.72rem;font-weight:700;color:var(--accent)}
+.o-total{background:var(--surface-2);border-radius:.7rem;padding:.7rem .9rem;font-variant-numeric:tabular-nums}
+.o-line{display:flex;justify-content:space-between;gap:1rem;color:var(--text-2)}
+.o-sum{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin-top:.3rem}
+.o-sum b{font-size:1.6rem}
 .qty{display:flex;gap:.4rem}
 .qty input{width:6rem;text-align:center;font-size:1.1rem;font-weight:700}
 .qty .btn{min-width:2.6rem;font-size:1.1rem}
@@ -293,7 +306,8 @@ tr.detail td{background:var(--surface-2)}
       <option value="lent">Lent</option><option value="normal">Normal</option><option value="rapide">Rapide</option><option value="turbo">Turbo</option>
     </select>
     <button class="btn main-only" id="btnFlash" title="Lancer un flash info au hasard (touche F)">⚡ Flash</button>
-    <button class="btn primary main-only" id="btnOrder" title="Passer un ordre (touche O)">Passer un ordre</button>
+    <button class="btn buy main-only" id="btnBuy" title="Acheter (touche A)">Acheter</button>
+    <button class="btn sell main-only" id="btnSell" title="Vendre (touche V)">Vendre</button>
     <button class="btn icon main-only" id="btnScreen" title="Ouvrir l'écran de projection (une 2e fenêtre à mettre sur le projecteur)">🖥</button>
     <button class="btn icon" id="btnFull" title="Plein écran">⛶</button>
     <button class="btn icon" id="btnTheme" title="Thème clair / sombre">◐</button>
@@ -1142,7 +1156,7 @@ function renderHistory() {
   fs.innerHTML = `<option value="">Toutes les actions</option>` + DEFS.map(d => `<option value="${d.id}">${esc(fullName(d.id))}</option>`).join('');
   fh.value = ui.filt.h; fs.value = ui.filt.s; $('#fSide').value = ui.filt.side;
   const list = state.tx.filter(t => (!ui.filt.h || t.hid === ui.filt.h) && (!ui.filt.s || t.sid === ui.filt.s) && (!ui.filt.side || t.side === ui.filt.side)).slice().reverse();
-  if (!list.length) { $('#histWrap').innerHTML = `<div class="empty-state">${state.tx.length ? 'Aucune transaction ne correspond à ces filtres.' : 'Aucune transaction pour l\'instant. Utilisez « Passer un ordre ».'}</div>`; return; }
+  if (!list.length) { $('#histWrap').innerHTML = `<div class="empty-state">${state.tx.length ? 'Aucune transaction ne correspond à ces filtres.' : 'Aucune transaction pour l\'instant. Utilisez les boutons « Acheter » et « Vendre ».'}</div>`; return; }
   const shown = list.slice(0, 500);
   $('#histWrap').innerHTML = `<p class="muted" style="margin:0 0 .5rem">${list.length} transaction${list.length > 1 ? 's' : ''}${list.length > 500 ? ' (les 500 plus récentes sont affichées, l\'export contient tout)' : ''}</p>
   <table><thead><tr><th>Heure</th><th>Jour</th><th>Hanih</th><th>Opération</th><th>Action</th><th class="num">Quantité</th><th class="num">Prix</th><th class="num">Total</th><th class="num">Gain sur la vente</th><th class="num">Argent après</th></tr></thead><tbody>${
@@ -1176,7 +1190,7 @@ function renderMadrih() {
       <label class="row"><span>Vitesse</span><select class="input" id="mSpeed">${Object.keys(SPEEDS).map(k => `<option value="${k}">${{ lent: 'Lent (6 s)', normal: 'Normal (3 s)', rapide: 'Rapide (1,5 s)', turbo: 'Turbo (0,75 s)' }[k]}</option>`).join('')}</select></label></div>
     <label class="field"><span>Flashs info automatiques</span><select class="input" id="mFreq"><option value="off">Désactivés</option><option value="rare">Rares (environ toutes les 3 min)</option><option value="normal">Normaux (environ toutes les 1 min 30)</option><option value="frequent">Fréquents (environ toutes les 40 s)</option></select></label>
     <button class="btn" id="mFlash">⚡ Lancer un flash info au hasard</button>
-    <p class="hint">Raccourcis : <span class="kbd">Espace</span> pause / reprendre · <span class="kbd">O</span> passer un ordre · <span class="kbd">F</span> flash info.</p>
+    <p class="hint">Raccourcis : <span class="kbd">Espace</span> pause / reprendre · <span class="kbd">A</span> acheter · <span class="kbd">V</span> vendre · <span class="kbd">F</span> flash info.</p>
     <p class="hint">Astuce projecteur : le bouton 🖥 ouvre un 2e écran (sans boutons) à mettre sur le projecteur, pendant que vous passez les ordres ici.</p>
   </div>
   <div class="card">
@@ -1303,87 +1317,83 @@ function dialog({ title, body = '', ok = 'OK', cancel = 'Annuler', danger = fals
 }
 
 let order = null;
+const findHanih = name => { const n = String(name || '').trim().toLowerCase(); return n ? state.hanihim.find(h => h.name.toLowerCase() === n) : null; };
 function openOrder(pre = {}) {
   if (guard()) return;
   if (!state.hanihim.length) { toast("Ajoutez d'abord des Hanihim dans l'onglet Hanihim.", 'err'); switchView('hanihim'); setTimeout(() => $('#addName')?.focus(), 50); return; }
   closeOrder();
-  const hid = pre.hid || (state.hanihim.some(h => h.id === ui.lastOrderHid) ? ui.lastOrderHid : state.hanihim[0].id);
-  order = { hid, sid: pre.sid || state.selected, side: pre.side || 'buy' };
+  const side = pre.side || 'buy', buy = side === 'buy';
+  const h0 = pre.hid ? state.hanihim.find(h => h.id === pre.hid) : null;
+  order = { side, sid: pre.sid || state.selected };
   const wrap = document.createElement('div'); wrap.className = 'modal-backdrop'; wrap.id = 'orderModal';
-  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="oT">
-    <div class="modal-head"><h2 id="oT">Passer un ordre</h2><button class="btn icon ghost" data-close aria-label="Fermer">✕</button></div>
-    <div class="side-toggle"><button class="buy" data-side="buy">Acheter</button><button class="sell" data-side="sell">Vendre</button></div>
-    <label class="field"><span>Hanih</span><select class="input" id="oHanih"></select></label>
-    <label class="field"><span>Action</span><select class="input" id="oStock"><optgroup label="Marché principal">${MAIN_IDS.map(id => `<option value="${id}">${esc(DEF[id].name)}</option>`).join('')}</optgroup><optgroup label="Degel Maha">${DEGEL_IDS.map(id => `<option value="${id}">${esc(fullName(id))}</option>`).join('')}</optgroup></select></label>
-    <div class="field"><span>Quantité</span><div class="qty"><button class="btn" data-q="-1" aria-label="Moins">−</button><input class="input" id="oQty" type="number" min="1" step="1" value="1" aria-label="Quantité"><button class="btn" data-q="1" aria-label="Plus">+</button><button class="btn ghost" data-q="max">Max</button></div></div>
-    <div class="order-sum" id="oSum"></div>
+  wrap.innerHTML = `<div class="modal order-modal ${side}" role="dialog" aria-modal="true" aria-labelledby="oT">
+    <div class="modal-head"><h2 id="oT" class="o-title">${buy ? 'Acheter' : 'Vendre'}</h2><button class="btn icon ghost" data-close aria-label="Fermer">✕</button></div>
+    <label class="field"><span>1. Nom du Hanih</span>
+      <input class="input o-name" id="oName" list="oNames" autocomplete="off" placeholder="Tapez le prénom…" value="${esc(h0 ? h0.name : '')}">
+      <datalist id="oNames">${state.hanihim.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(h => `<option value="${esc(h.name)}"></option>`).join('')}</datalist>
+      <small class="o-cash" id="oCash"></small></label>
+    <div class="field"><span>2. Action</span><div class="o-tiles" id="oTiles"></div></div>
+    <div class="field"><span>3. Combien d'actions ?</span><div class="qty"><button class="btn" data-q="-1" aria-label="Moins">−</button><input class="input" id="oQty" type="number" min="1" step="1" value="1" aria-label="Nombre d'actions"><button class="btn" data-q="1" aria-label="Plus">+</button><button class="btn ghost" data-q="max">Max</button></div></div>
+    <div class="o-total" id="oTotal"></div>
     <div class="order-err" id="oErr" role="alert"></div>
-    <button class="btn big" id="oGo"></button>
+    <button class="btn big ${side}" id="oGo"></button>
     <div class="order-ok" id="oOk" role="status"></div>
   </div>`;
   document.body.appendChild(wrap);
-  fillOrderHanihim();
-  $('#oStock').value = order.sid;
   wrap.addEventListener('click', e => {
     if (e.target === wrap || e.target.closest('[data-close]')) return closeOrder();
-    const sd = e.target.closest('[data-side]'); if (sd) { order.side = sd.dataset.side; $('#oOk').textContent = ''; updateOrder(); return; }
+    const t = e.target.closest('[data-tile]'); if (t) { order.sid = t.dataset.tile; $('#oOk').textContent = ''; updateOrder(); return; }
     const q = e.target.closest('[data-q]');
-    if (q) { const inp = $('#oQty'); let v = parseInt(inp.value, 10) || 0; v = q.dataset.q === 'max' ? Math.max(1, maxQty()) : Math.max(1, v + Number(q.dataset.q)); inp.value = v; updateOrder(); }
+    if (q) { const inp = $('#oQty'); let v = parseInt(inp.value, 10) || 0; v = q.dataset.q === 'max' ? Math.max(1, maxQty()) : Math.max(1, v + Number(q.dataset.q)); inp.value = v; $('#oOk').textContent = ''; updateOrder(); }
   });
-  $('#oHanih').onchange = e => { order.hid = e.target.value; ui.lastOrderHid = order.hid; $('#oOk').textContent = ''; updateOrder(); };
-  $('#oStock').onchange = e => { order.sid = e.target.value; $('#oOk').textContent = ''; updateOrder(); };
+  $('#oName').oninput = () => { $('#oOk').textContent = ''; updateOrder(); };
   $('#oQty').oninput = () => { $('#oOk').textContent = ''; updateOrder(); };
-  $('#oQty').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submitOrder(); } };
+  [$('#oName'), $('#oQty')].forEach(el => el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (el.id === 'oName' && findHanih(el.value)) $('#oQty').select(); else submitOrder(); } });
   $('#oGo').onclick = submitOrder;
   updateOrder();
-  setTimeout(() => $('#oHanih')?.focus(), 0);
-}
-function fillOrderHanihim() {
-  const sel = $('#oHanih'); if (!sel) return;
-  sel.innerHTML = state.hanihim.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(h => `<option value="${h.id}">${esc(h.name)} — ${money(h.cash)}</option>`).join('');
-  sel.value = order.hid;
+  setTimeout(() => { const n = $('#oName'); if (!n) return; if (h0) $('#oQty')?.select(); else n.focus(); }, 0);
 }
 function closeOrder() { const m = $('#orderModal'); if (m) m.remove(); order = null; }
 function maxQty() {
-  const h = state.hanihim.find(x => x.id === order.hid), s = S(order.sid); if (!h) return 0;
+  const h = findHanih($('#oName')?.value), s = S(order.sid); if (!h) return 0;
   return order.side === 'buy' ? (s.price > 0 ? Math.floor((h.cash + 1e-9) / s.price) : 0) : (h.hold[order.sid] || 0);
 }
 function updateOrder() {
   if (!order || !$('#orderModal')) return;
-  const h = state.hanihim.find(x => x.id === order.hid);
-  if (!h) { closeOrder(); return; }
-  document.querySelectorAll('#orderModal [data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === order.side));
-  const s = S(order.sid), c = chg(s), q = parseInt($('#oQty').value, 10) || 0, total = round2(s.price * q), held = h.hold[order.sid] || 0;
-  const buy = order.side === 'buy';
-  const after = buy ? h.cash - total : h.cash + total;
-  let rows = [['Prix actuel', `${money(s.price)} <span class="${dirCls(c)}" style="font-size:.85rem">${arrow(c)} ${pct(c)}</span>`],
-    ['Argent de ' + esc(h.name), money(h.cash)],
-    [esc(h.name) + ' possède', `${held} action${held > 1 ? 's' : ''}`],
-    [buy ? 'Total à payer' : 'Total reçu', `<span class="big">${money(total)}</span>`],
-    ['Argent après', `<span class="${after < 0 ? 'down' : ''}">${money(after)}</span>`]];
-  if (!buy && held && q) { const avg = (h.cost[order.sid] || 0) / held, pv = total - avg * Math.min(q, held); rows.push(['Gain sur la vente', `<span class="${dirCls(pv)}">${pv > 0 ? '+' : ''}${money(pv)}</span>`]); }
-  $('#oSum').innerHTML = rows.map(([l, v]) => `<span class="l">${l}</span><span class="v">${v}</span>`).join('');
+  const buy = order.side === 'buy', name = $('#oName').value, h = findHanih(name);
+  $('#oCash').innerHTML = h ? `Argent : <b>${money(h.cash)}</b>` : (name.trim() ? '<span class="down">Ce nom n\'est pas dans la liste des Hanihim.</span>' : '');
+  $('#oTiles').innerHTML = DEFS.map(d => {
+    const s = S(d.id), c = chg(s), held = h ? (h.hold[d.id] || 0) : 0;
+    const off = buy ? !!canBuy(d.id) : (h && !held);
+    return `<button class="o-tile${d.id === order.sid ? ' on' : ''}${off ? ' off' : ''}" data-tile="${d.id}" aria-pressed="${d.id === order.sid}">
+      <span class="o-tn">${esc(d.group === 'degel' ? 'Degel · ' + d.name : d.name)}</span>
+      <span class="o-tp">${num(s.price)} <small class="${dirCls(c)}">${arrow(c)}</small></span>
+      ${held ? `<span class="o-th">possède ${held}</span>` : ''}</button>`;
+  }).join('');
+  const s = S(order.sid), q = parseInt($('#oQty').value, 10) || 0, total = round2(s.price * q);
+  $('#oTotal').innerHTML = `<div class="o-line"><span>${q} × ${esc(fullName(order.sid))}</span><span>à ${money(s.price)}</span></div>
+    <div class="o-sum"><span>${buy ? 'Total à payer' : 'Total reçu'}</span><b>${money(total)}</b></div>`;
   const go = $('#oGo');
-  go.className = 'btn big ' + (buy ? 'buy' : 'sell');
-  go.textContent = `${buy ? 'Acheter' : 'Vendre'} ${q || 0} × ${fullName(order.sid)}`;
+  go.textContent = h ? `${buy ? 'Acheter' : 'Vendre'} pour ${h.name}` : (buy ? 'Acheter' : 'Vendre');
   let warn = '';
-  if (buy) { const why = canBuy(order.sid); if (why) warn = why; else if (q && total > h.cash + 1e-9) warn = `Pas assez d'argent (maximum : ${maxQty()}).`; }
-  else if (q > held) warn = held ? `${h.name} n'a que ${held} action${held > 1 ? 's' : ''}.` : `${h.name} ne possède pas cette action.`;
-  go.disabled = !!warn || q < 1;
+  if (!h) warn = '';
+  else if (q < 1) warn = 'Choisissez au moins 1 action.';
+  else if (buy) { const why = canBuy(order.sid); if (why) warn = why; else if (total > h.cash + 1e-9) warn = `Pas assez d'argent : ${h.name} peut en acheter ${maxQty()} au maximum.`; }
+  else { const held = h.hold[order.sid] || 0; if (q > held) warn = held ? `${h.name} n'en a que ${held}.` : `${h.name} ne possède pas cette action.`; }
+  go.disabled = !h || !!warn;
   $('#oErr').textContent = warn;
 }
 function submitOrder() {
   if (!order) return;
-  const q = parseInt($('#oQty').value, 10);
-  const r = trade(order.hid, order.sid, q, order.side);
+  const h = findHanih($('#oName').value);
+  if (!h) { $('#oErr').textContent = 'Tapez le prénom d\'un Hanih de la liste.'; $('#oName').focus(); return; }
+  const r = trade(h.id, order.sid, parseInt($('#oQty').value, 10), order.side);
   if (!r.ok) { $('#oErr').textContent = r.msg; $('#oOk').textContent = ''; return; }
-  ui.lastOrderHid = order.hid;
   toast('✔ ' + r.msg, 'ok');
-  fillOrderHanihim();
-  $('#oQty').value = 1;
-  $('#oOk').textContent = '✔ ' + r.msg;
+  $('#oName').value = ''; $('#oQty').value = 1;
   updateOrder();
-  $('#oHanih').focus();
+  $('#oOk').textContent = '✔ ' + r.msg + ' Au suivant !';
+  $('#oName').focus();
 }
 
 /* ================== EXPORTS ================== */
@@ -1458,7 +1468,8 @@ function bind() {
   $('#btnPause').onclick = () => setRunning(!state.market.running);
   $('#speedSel').onchange = e => { if (guard()) return; state.settings.speed = e.target.value; save(); schedule(); };
   $('#btnFlash').onclick = () => { if (!guard()) randomFlash(); };
-  $('#btnOrder').onclick = () => openOrder();
+  $('#btnBuy').onclick = () => openOrder({ side: 'buy' });
+  $('#btnSell').onclick = () => openOrder({ side: 'sell' });
   $('#btnScreen').onclick = () => { const w = window.open(location.href.split('#')[0] + '#ecran', 'hh-ecran', 'width=1280,height=800'); if (!w) toast('Le navigateur a bloqué la fenêtre. Autorisez les fenêtres pop-up.', 'err'); };
   $('#btnFull').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
   $('#btnTheme').onclick = () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = prefs.theme; savePrefs(); renderView(); };
@@ -1544,7 +1555,8 @@ function bind() {
     if (['input', 'textarea', 'select', 'button'].includes(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
     if ($('#orderModal') || readOnly()) return;
     if (e.key === ' ') { e.preventDefault(); setRunning(!state.market.running); }
-    else if (e.key === 'o' || e.key === 'O') { e.preventDefault(); openOrder(); }
+    else if (/^[aAoO]$/.test(e.key)) { e.preventDefault(); openOrder({ side: 'buy' }); }
+    else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); openOrder({ side: 'sell' }); }
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); randomFlash(); }
   });
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderView, 120); });
