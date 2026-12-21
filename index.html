@@ -225,6 +225,9 @@ tr.detail td{background:var(--surface-2)}
 .o-tn{font-weight:700;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .o-tp{font-variant-numeric:tabular-nums;font-weight:800}
 .o-th{font-size:.72rem;font-weight:700;color:var(--accent)}
+.o-amount{width:8rem!important;font-size:1.5rem!important;font-weight:800;text-align:right}
+.o-cur{align-self:center;font-weight:800;font-size:1.2rem;margin-right:.4rem}
+.o-give{display:block;font-size:1.6rem;font-weight:900;color:var(--text);background:var(--up-bg);border-radius:.6rem;padding:.6rem .8rem;text-align:center}
 .o-total{background:var(--surface-2);border-radius:.7rem;padding:.7rem .9rem;font-variant-numeric:tabular-nums}
 .o-line{display:flex;justify-content:space-between;gap:1rem;color:var(--text-2)}
 .o-sum{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin-top:.3rem}
@@ -337,7 +340,7 @@ tr.detail td{background:var(--surface-2)}
       </div>
       <div class="mk-bottom">
         <div class="card"><h3>Flashs info</h3><ul class="news" id="newsList"></ul></div>
-        <div class="card"><h3>Top 5 des Hanihim</h3><ol class="top5" id="top5"></ol></div>
+        <div class="card"><h3>Top 5 des gains</h3><ol class="top5" id="top5"></ol></div>
       </div>
     </div>
     <div class="card mk-right" id="stockList"></div>
@@ -352,12 +355,7 @@ tr.detail td{background:var(--surface-2)}
           <input class="input" id="addName" placeholder="Prénom du Hanih (ou plusieurs, séparés par des virgules)" aria-label="Prénom du Hanih">
           <button class="btn primary" type="submit">Ajouter</button>
         </form>
-        <div class="row">
-          <label for="startAmount" style="font-weight:600">Montant de départ</label>
-          <input class="input" id="startAmount" type="number" min="1" step="1" style="max-width:9rem">
-          <span id="startCur" class="muted"></span>
-        </div>
-        <p class="hint">Chaque nouveau Hanih reçoit ce montant. Si vous le changez, il s'applique aussi aux Hanihim qui n'ont encore rien acheté ni vendu.</p>
+        <p class="hint">Pas besoin d'ajouter tout le monde à l'avance : quand un Hanih achète pour la première fois, tape son prénom dans la fenêtre « Acheter » et il est ajouté tout seul.</p>
       </div>
       <div class="card stack">
         <h2>En résumé</h2>
@@ -374,7 +372,7 @@ tr.detail td{background:var(--surface-2)}
     <div class="rank-layout">
       <div class="card"><h3>Classement des Hanihim</h3><div class="tbl-wrap" id="rankWrap"></div></div>
       <div class="card">
-        <h3>Évolution de la fortune</h3>
+        <h3>Évolution des gains</h3>
         <div class="legend" id="wLegend"></div>
         <div class="w-chart" id="wChart"><div class="tip" id="wTip" hidden></div></div>
       </div>
@@ -410,7 +408,7 @@ tr.detail td{background:var(--surface-2)}
 'use strict';
 
 /* ================== CONSTANTES ================== */
-const KEY = 'hh-bourse-v1', STAMP = KEY + '-stamp', PREF = KEY + '-prefs';
+const KEY = 'hh-bourse-v2', STAMP = KEY + '-stamp', PREF = KEY + '-prefs';
 const VIEWER = location.hash === '#ecran';
 const MY_ID = Math.random().toString(36).slice(2, 10);
 const SPEEDS = { lent: 6000, normal: 3000, rapide: 1500, turbo: 750 };
@@ -570,7 +568,7 @@ function freshState(keepSettings) {
   DEFS.forEach(d => stocks[d.id] = freshStock(d));
   return {
     v: 1,
-    settings: Object.assign({ startAmount: 1000, currency: '€', speed: 'normal', flashFreq: 'normal' }, keepSettings || {}),
+    settings: Object.assign({ currency: '€', speed: 'normal', flashFreq: 'normal' }, keepSettings || {}),
     market: { running: false, day: 1, tick: 0, crash: { started: false, left: 0, steps: {} },
       markers: [{ tick: 0, kind: 'day', day: 1, ts: Date.now() }], degel: { resolved: false, winner: null, payout: 0 } },
     stocks, hanihim: [], tx: [], news: [], banner: null, seq: 1, selected: 'HF'
@@ -586,7 +584,7 @@ function migrate(s) {
   if (!Array.isArray(s.market.markers) || !s.market.markers.length) s.market.markers = base.market.markers;
   DEFS.forEach(d => { if (!s.stocks[d.id]) s.stocks[d.id] = freshStock(d); });
   s.hanihim = Array.isArray(s.hanihim) ? s.hanihim : [];
-  s.hanihim.forEach(h => { h.hold = h.hold || {}; h.cost = h.cost || {}; h.wh = h.wh || []; if (h.start == null) h.start = s.settings.startAmount; });
+  s.hanihim.forEach(h => { h.hold = h.hold || {}; h.cost = h.cost || {}; h.wh = h.wh || []; h.invested = h.invested || 0; h.received = h.received || 0; });
   s.tx = Array.isArray(s.tx) ? s.tx : [];
   s.news = Array.isArray(s.news) ? s.news : [];
   s.seq = s.seq || 1;
@@ -632,8 +630,13 @@ const S = id => state.stocks[id];
 const chg = s => s.open > 0 ? (s.price - s.open) / s.open : (s.price > 0 ? 0 : -1);
 const dayStartTick = () => { const m = state.market.markers.filter(x => x.kind === 'day'); return m.length ? m[m.length - 1].tick : 0; };
 function stocksValue(h) { let v = 0; for (const [sid, q] of Object.entries(h.hold)) v += q * (state.stocks[sid]?.price || 0); return v; }
-const value = h => h.cash + stocksValue(h);
-function ranking() { return state.hanihim.map(h => ({ h, v: value(h), sv: stocksValue(h) })).sort((a, b) => b.v - a.v); }
+const value = h => stocksValue(h);
+const gain = h => (h.received || 0) + stocksValue(h) - (h.invested || 0);
+const gainPct = h => h.invested > 0 ? gain(h) / h.invested : 0;
+const nfq = new Intl.NumberFormat('fr-BE', { maximumFractionDigits: 3 });
+const qtyStr = q => nfq.format(q);
+const signed = v => (v > 0 ? '+' : '') + money(v);
+function ranking() { return state.hanihim.map(h => ({ h, v: value(h), sv: stocksValue(h), g: gain(h) })).sort((a, b) => b.g - a.g || b.h.invested - a.h.invested); }
 function holders(sid) { let n = 0, q = 0; state.hanihim.forEach(h => { if (h.hold[sid]) { n++; q += h.hold[sid]; } }); return { n, q }; }
 function currentSel() {
   if (VIEWER) {
@@ -668,7 +671,7 @@ function recordWealth(only) {
   const t = state.market.tick;
   state.hanihim.forEach(h => {
     if (only && h.id !== only) return;
-    const v = round2(value(h)), last = h.wh[h.wh.length - 1];
+    const v = round2(gain(h)), last = h.wh[h.wh.length - 1];
     if (last && last[0] === t) last[1] = v; else h.wh.push([t, v]);
     if (h.wh.length > MAXW) compact(h.wh, 300);
   });
@@ -783,7 +786,7 @@ async function resolveDegel(kv, payout) {
   const wid = 'DM_' + kv.toUpperCase();
   const h = holders(wid);
   const ok = await dialog({ title: `Les ${esc(kv)} gagnent le Degel Maha ?`,
-    body: `<p>L'action <b>${esc(kv)}</b> passe à <b>${money(payout)}</b>. Les 8 autres actions Degel Maha tombent à <b>0</b>.</p><p>${h.n} Hanih(im) possèdent ${h.q} action(s) ${esc(kv)}, soit ${money(h.q * payout)} au total.</p><p>Impossible de revenir en arrière.</p>`,
+    body: `<p>L'action <b>${esc(kv)}</b> passe à <b>${money(payout)}</b>. Les 8 autres actions Degel Maha tombent à <b>0</b>.</p><p>${h.n} Hanih(im) en possèdent : ils recevront ${money(h.q * payout)} au total.</p><p>Impossible de revenir en arrière.</p>`,
     ok: '🏆 Annoncer le gagnant' });
   if (!ok) return;
   DEGEL_IDS.forEach(id => {
@@ -801,14 +804,19 @@ async function resolveDegel(kv, payout) {
 
 /* ================== HANIHIM & TRANSACTIONS ================== */
 function hasTx(hid) { return state.tx.some(t => t.hid === hid); }
+function createHanih(name, quiet) {
+  const h = { id: 'h' + (state.seq++), name: name.trim(), invested: 0, received: 0, hold: {}, cost: {}, created: state.market.tick, wh: [[state.market.tick, 0]] };
+  state.hanihim.push(h);
+  if (!quiet) save();
+  return h;
+}
 function addHanihim(raw) {
   if (guard()) return;
   const names = raw.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
   let added = 0; const dup = [];
   names.forEach(n => {
     if (state.hanihim.some(h => h.name.toLowerCase() === n.toLowerCase())) { dup.push(n); return; }
-    const amt = state.settings.startAmount;
-    state.hanihim.push({ id: 'h' + (state.seq++), name: n, cash: amt, start: amt, hold: {}, cost: {}, created: state.market.tick, wh: [[state.market.tick, amt]] });
+    createHanih(n, true);
     added++;
   });
   if (added) toast(added === 1 ? `${names.find(n => !dup.includes(n))} a été ajouté.` : `${added} Hanihim ajoutés.`, 'ok');
@@ -829,20 +837,10 @@ async function renameHanih(hid) {
 async function deleteHanih(hid) {
   if (guard()) return;
   const h = state.hanihim.find(x => x.id === hid); if (!h) return;
-  const ok = await dialog({ title: `Supprimer ${esc(h.name)} ?`, body: `<p>${esc(h.name)} sera retiré de la liste et du classement (valeur actuelle : ${money(value(h))}). Ses transactions restent dans l'historique.</p>`, ok: 'Supprimer', danger: true });
+  const ok = await dialog({ title: `Supprimer ${esc(h.name)} ?`, body: `<p>${esc(h.name)} sera retiré de la liste et du classement (ses placements valent ${money(value(h))}). Ses transactions restent dans l'historique.</p>`, ok: 'Supprimer', danger: true });
   if (!ok) return;
   state.hanihim = state.hanihim.filter(x => x.id !== hid);
   ui.expanded.delete(hid);
-  save(); renderAll();
-}
-function setStartAmount(v) {
-  if (guard()) return;
-  v = Math.round(Number(v));
-  if (!(v > 0)) { toast('Le montant doit être plus grand que 0.', 'err'); return; }
-  state.settings.startAmount = v;
-  let n = 0;
-  state.hanihim.forEach(h => { if (!hasTx(h.id)) { h.cash = v; h.start = v; h.wh = [[state.market.tick, v]]; n++; } });
-  toast(`Montant de départ : ${money0(v)}` + (n ? ` (appliqué à ${n} Hanih${n > 1 ? 'im' : ''})` : ''), 'ok');
   save(); renderAll();
 }
 function canBuy(sid) {
@@ -851,39 +849,35 @@ function canBuy(sid) {
   if (!(s.price > 0)) return "Cette action ne vaut plus rien.";
   return null;
 }
-function trade(hid, sid, qty, side) {
+function trade(hid, sid, amount, side) {
   if (readOnly()) return { ok: false, msg: 'Fenêtre en lecture seule.' };
   const h = state.hanihim.find(x => x.id === hid);
   if (!h) return { ok: false, msg: 'Choisissez un Hanih.' };
   if (!DEF[sid]) return { ok: false, msg: 'Choisissez une action.' };
-  qty = Number(qty);
-  if (!Number.isInteger(qty) || qty < 1) return { ok: false, msg: 'La quantité doit être un nombre entier (1 ou plus).' };
-  const s = S(sid), price = s.price, total = round2(price * qty);
-  const nm = fullName(sid);
-  let pnl = null;
+  const s = S(sid), price = s.price, nm = fullName(sid);
+  let qty, total, pnl = null, msg;
   if (side === 'buy') {
     const why = canBuy(sid); if (why) return { ok: false, msg: why };
-    if (total > h.cash + 1e-9) return { ok: false, msg: `${h.name} n'a pas assez d'argent (il faut ${money(total)}, disponible : ${money(h.cash)}).` };
-    h.cash = round2(h.cash - total);
+    total = round2(Number(amount));
+    if (!(total > 0)) return { ok: false, msg: 'Tapez le montant que le Hanih te donne.' };
+    qty = total / price;
     h.hold[sid] = (h.hold[sid] || 0) + qty;
     h.cost[sid] = round2((h.cost[sid] || 0) + total);
+    h.invested = round2((h.invested || 0) + total);
+    msg = `${h.name} a mis ${money(total)} sur ${nm} (${qtyStr(qty)} action${qty >= 2 ? 's' : ''} à ${money(price)}).`;
   } else {
-    const held = h.hold[sid] || 0;
-    if (held < qty) return { ok: false, msg: `${h.name} n'a que ${held} action${held > 1 ? 's' : ''} ${nm}.` };
-    const avg = held ? (h.cost[sid] || 0) / held : 0;
-    pnl = round2(total - avg * qty);
-    h.cost[sid] = round2((h.cost[sid] || 0) - avg * qty);
-    h.hold[sid] = held - qty;
-    if (!h.hold[sid]) { delete h.hold[sid]; delete h.cost[sid]; }
-    h.cash = round2(h.cash + total);
+    qty = h.hold[sid] || 0;
+    if (!qty) return { ok: false, msg: `${h.name} n'a pas de ${nm}.` };
+    total = round2(qty * price);
+    pnl = round2(total - (h.cost[sid] || 0));
+    delete h.hold[sid]; delete h.cost[sid];
+    h.received = round2((h.received || 0) + total);
+    msg = `${h.name} a vendu son ${nm} : rends-lui ${money(total)} (${pnl >= 0 ? 'gain' : 'perte'} de ${money(Math.abs(pnl))}).`;
   }
-  state.tx.push({ id: state.seq++, ts: Date.now(), day: state.market.day, tick: state.market.tick, hid, name: h.name, side, sid, sname: nm, qty, price, total, cashAfter: h.cash, pnl });
+  state.tx.push({ id: state.seq++, ts: Date.now(), day: state.market.day, tick: state.market.tick, hid, name: h.name, side, sid, sname: nm, qty, price, total, pnl });
   recordWealth(hid);
   save(); renderAll();
-  const msg = side === 'buy'
-    ? `${h.name} a acheté ${qty} × ${nm} à ${money(price)} (total ${money(total)}).`
-    : `${h.name} a vendu ${qty} × ${nm} à ${money(price)} (reçu ${money(total)}).`;
-  return { ok: true, msg };
+  return { ok: true, msg, total };
 }
 
 /* ================== RENDU : HEADER & TICKER ================== */
@@ -945,7 +939,7 @@ function renderMarket() {
   $('#chStats').innerHTML = [
     ['Ouverture', money(s.open)], ['Plus haut du jour', money(hi)], ['Plus bas du jour', money(lo)],
     ['Depuis le Jour 1', `<span class="${dirCls(tot)}">${arrow(tot)} ${pct(tot)}</span>`],
-    ['Détenteurs', `${hd.n} Hanih${hd.n > 1 ? 'im' : ''} · ${hd.q} act.`]
+    ['Détenteurs', `${hd.n} Hanih${hd.n > 1 ? 'im' : ''} · ${money0(hd.q * s.price)}`]
   ].map(([l, v]) => `<div class="stat"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
   drawPriceChart();
   // news
@@ -956,8 +950,8 @@ function renderMarket() {
   // top 5
   const rk = ranking().slice(0, 5);
   $('#top5').innerHTML = rk.length ? rk.map((r, i) => {
-    const g = r.h.start ? (r.v - r.h.start) / r.h.start : 0;
-    return `<li><span class="rk">${i + 1}</span><span class="nm">${esc(r.h.name)}</span><span class="vl">${money(r.v)}<small class="${dirCls(g)}">${pct(g)}</small></span></li>`;
+    const gp = gainPct(r.h);
+    return `<li><span class="rk">${i + 1}</span><span class="nm">${esc(r.h.name)}</span><span class="vl"><span class="${dirCls(r.g)}">${signed(r.g)}</span><small class="${dirCls(gp)}">${pct(gp)}</small></span></li>`;
   }).join('') : '<li><span></span><span class="muted">Ajoutez des Hanihim dans l\'onglet Hanihim.</span><span></span></li>';
 }
 
@@ -965,7 +959,7 @@ function renderMarket() {
 function niceTicks(min, max, n = 5) {
   const span = (max - min) || 1, s0 = span / n, mag = 10 ** Math.floor(Math.log10(s0)), e = s0 / mag;
   const step = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag;
-  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-6; v += step) out.push(Math.round(v / step) * step);
+  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-6; v += step) out.push((Math.round(v / step) * step) || 0);
   return { ticks: out, step };
 }
 const fmtAxis = (v, step) => new Intl.NumberFormat('fr-BE', { maximumFractionDigits: step < 1 ? 2 : 0, minimumFractionDigits: step < 1 ? 2 : 0 }).format(v);
@@ -1045,24 +1039,23 @@ function drawBigHover() {
 function holdChips(h) {
   const e = Object.entries(h.hold);
   if (!e.length) return '<span class="muted">—</span>';
-  return e.map(([sid, q]) => `<span class="hchip" title="${esc(fullName(sid))}">${esc(DEF[sid].group === 'degel' ? 'DM·' + DEF[sid].code : DEF[sid].code)} ×${q}</span>`).join('');
+  return e.map(([sid, q]) => `<span class="hchip" title="${esc(fullName(sid))}">${esc(DEF[sid].group === 'degel' ? 'DM·' + DEF[sid].code : DEF[sid].code)} ${money0(q * S(sid).price)}</span>`).join('');
 }
 function renderHanihim() {
-  $('#startAmount').value = state.settings.startAmount;
-  $('#startCur').textContent = state.settings.currency;
-  const rk = ranking(), totalV = rk.reduce((a, r) => a + r.v, 0);
+  const rk = ranking(), inv = rk.reduce((a, r) => a + r.h.invested, 0), worth = rk.reduce((a, r) => a + r.v, 0);
   $('#hKpis').innerHTML = [
-    ['Hanihim', state.hanihim.length], ['Fortune totale', money0(totalV)], ['Transactions', state.tx.length]
+    ['Hanihim', state.hanihim.length], ['Argent reçu', money0(inv)], ['Placements valent', money0(worth)]
   ].map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
-  if (!state.hanihim.length) { $('#hTableWrap').innerHTML = '<div class="empty-state">Aucun Hanih pour l\'instant. Tapez un prénom ci-dessus et appuyez sur Entrée.</div>'; return; }
+  if (!state.hanihim.length) { $('#hTableWrap').innerHTML = '<div class="empty-state">Aucun Hanih pour l\'instant. Tape un prénom ci-dessus, ou directement dans la fenêtre « Acheter ».</div>'; return; }
   const rows = state.hanihim.map(h => {
-    const v = value(h), g = v - h.start, gp = h.start ? g / h.start : 0, open = ui.expanded.has(h.id);
+    const v = value(h), g = gain(h), gp = gainPct(h), open = ui.expanded.has(h.id);
     let html = `<tr>
       <td><button class="name-btn" data-act="toggle" data-hid="${h.id}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(h.name)}</button></td>
-      <td class="num">${money(h.cash)}</td>
+      <td class="num">${money(h.invested)}</td>
+      <td class="num">${money(h.received)}</td>
       <td>${holdChips(h)}</td>
       <td class="num"><b>${money(v)}</b></td>
-      <td class="num ${dirCls(gp)}">${arrow(gp)} ${money(g)}<br><small>${pct(gp)}</small></td>
+      <td class="num ${dirCls(g)}">${arrow(g)} ${signed(g)}<br><small>${pct(gp)}</small></td>
       <td><div class="acts">
         <button class="btn small buy" data-act="buy" data-hid="${h.id}">Acheter</button>
         <button class="btn small sell" data-act="sell" data-hid="${h.id}">Vendre</button>
@@ -1072,15 +1065,15 @@ function renderHanihim() {
     if (open) {
       const e = Object.entries(h.hold);
       const n = state.tx.filter(t => t.hid === h.id).length;
-      const inner = e.length ? `<table class="sub-table"><thead><tr><th>Action</th><th class="num">Quantité</th><th class="num">Prix moyen d'achat</th><th class="num">Prix actuel</th><th class="num">Valeur</th><th class="num">Plus / moins-value</th></tr></thead><tbody>${
-        e.map(([sid, q]) => { const avg = (h.cost[sid] || 0) / q, cur = S(sid).price, pv = (cur - avg) * q, pp = avg ? (cur - avg) / avg : 0;
-          return `<tr><td>${esc(fullName(sid))}</td><td class="num">${q}</td><td class="num">${money(avg)}</td><td class="num">${money(cur)}</td><td class="num">${money(cur * q)}</td><td class="num ${dirCls(pp)}">${arrow(pp)} ${money(pv)} (${pct(pp)})</td></tr>`; }).join('')
-      }</tbody></table>` : `<span class="muted">${esc(h.name)} ne possède aucune action pour l'instant.</span>`;
-      html += `<tr class="detail"><td colspan="6">${inner}<div style="margin-top:.5rem"><button class="btn small" data-act="hist" data-hid="${h.id}">Voir ses ${n} transaction${n > 1 ? 's' : ''}</button></div></td></tr>`;
+      const inner = e.length ? `<table class="sub-table"><thead><tr><th>Action</th><th class="num">Il a mis</th><th class="num">Actions</th><th class="num">Prix actuel</th><th class="num">Vaut maintenant</th><th class="num">Gain / perte</th></tr></thead><tbody>${
+        e.map(([sid, q]) => { const put = h.cost[sid] || 0, cur = S(sid).price, now = cur * q, pv = now - put, pp = put ? pv / put : 0;
+          return `<tr><td>${esc(fullName(sid))}</td><td class="num">${money(put)}</td><td class="num">${qtyStr(q)}</td><td class="num">${money(cur)}</td><td class="num">${money(now)}</td><td class="num ${dirCls(pv)}">${arrow(pv)} ${signed(pv)} (${pct(pp)})</td></tr>`; }).join('')
+      }</tbody></table>` : `<span class="muted">${esc(h.name)} n'a aucun placement en ce moment.</span>`;
+      html += `<tr class="detail"><td colspan="7">${inner}<div style="margin-top:.5rem"><button class="btn small" data-act="hist" data-hid="${h.id}">Voir ses ${n} transaction${n > 1 ? 's' : ''}</button></div></td></tr>`;
     }
     return html;
   }).join('');
-  $('#hTableWrap').innerHTML = `<table><thead><tr><th>Hanih</th><th class="num">Argent liquide</th><th>Actions possédées</th><th class="num">Valeur totale</th><th class="num">Résultat</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+  $('#hTableWrap').innerHTML = `<table><thead><tr><th>Hanih</th><th class="num">A donné</th><th class="num">A récupéré</th><th>Placements en cours</th><th class="num">Valent maintenant</th><th class="num">Gain / perte</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 /* ================== RENDU : CLASSEMENT ================== */
@@ -1088,9 +1081,9 @@ function seriesColors() { const rk = ranking(); const map = {}; ['--s1', '--s2',
 function renderRanking() {
   const rk = ranking();
   if (!rk.length) { $('#rankWrap').innerHTML = '<div class="empty-state">Pas encore de Hanihim.</div>'; $('#wLegend').innerHTML = ''; $('#wChart').innerHTML = '<div class="tip" id="wTip" hidden></div>'; return; }
-  $('#rankWrap').innerHTML = `<table class="rank-table"><thead><tr><th>#</th><th>Hanih</th><th class="num">Valeur totale</th><th class="num">Résultat</th><th class="num">Liquide</th></tr></thead><tbody>${
-    rk.map((r, i) => { const g = r.v - r.h.start, gp = r.h.start ? g / r.h.start : 0;
-      return `<tr data-hid="${r.h.id}" class="${ui.hl === r.h.id ? 'hl' : ''}"><td class="rk">${i < 3 ? `<span class="medal m${i + 1}">${i + 1}</span>` : i + 1}</td><td><b>${esc(r.h.name)}</b></td><td class="num"><b>${money(r.v)}</b></td><td class="num ${dirCls(gp)}">${arrow(gp)} ${pct(gp)}</td><td class="num muted">${money(r.h.cash)}</td></tr>`; }).join('')
+  $('#rankWrap').innerHTML = `<table class="rank-table"><thead><tr><th>#</th><th>Hanih</th><th class="num">Gain / perte</th><th class="num">%</th><th class="num">A donné</th></tr></thead><tbody>${
+    rk.map((r, i) => { const gp = gainPct(r.h);
+      return `<tr data-hid="${r.h.id}" class="${ui.hl === r.h.id ? 'hl' : ''}"><td class="rk">${i < 3 ? `<span class="medal m${i + 1}">${i + 1}</span>` : i + 1}</td><td><b>${esc(r.h.name)}</b></td><td class="num ${dirCls(r.g)}"><b>${signed(r.g)}</b></td><td class="num ${dirCls(gp)}">${arrow(gp)} ${pct(gp)}</td><td class="num muted">${money(r.h.invested)}</td></tr>`; }).join('')
   }</tbody></table>`;
   const cols = seriesColors();
   $('#wLegend').innerHTML = rk.slice(0, 3).map((r, i) => `<span><span class="sw" style="background:${cols[r.h.id]}"></span>${i + 1}. ${esc(r.h.name)}</span>`).join('') + (rk.length > 3 ? `<span><span class="sw" style="background:var(--muted);opacity:.5"></span>Les autres Hanihim (survolez une ligne du classement pour la mettre en évidence)</span>` : '');
@@ -1101,20 +1094,20 @@ function valAt(wh, t) { if (!wh.length || t < wh[0][0]) return null; let lo = 0,
 function drawWealthChart() {
   const box = $('#wChart'); const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
   const fs = remPx(), rk = ranking(), cols = seriesColors();
-  const series = rk.map(r => { const wh = r.h.wh.slice(); const cur = round2(r.v); if (!wh.length || wh[wh.length - 1][0] < state.market.tick) wh.push([state.market.tick, cur]); else wh[wh.length - 1] = [wh[wh.length - 1][0], cur]; return { h: r.h, wh }; });
+  const series = rk.map(r => { const wh = r.h.wh.slice(); const cur = round2(r.g); if (!wh.length || wh[wh.length - 1][0] < state.market.tick) wh.push([state.market.tick, cur]); else wh[wh.length - 1] = [wh[wh.length - 1][0], cur]; return { h: r.h, wh }; });
   let x0 = Math.min(...series.map(s => s.wh[0][0])), x1 = Math.max(state.market.tick, x0 + 20);
   let lo = Infinity, hi = -Infinity;
   series.forEach(s => s.wh.forEach(p => { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }));
-  lo = Math.min(lo, state.settings.startAmount); hi = Math.max(hi, state.settings.startAmount);
-  const pad = (hi - lo) * 0.08 || 50; hi += pad; lo = Math.max(0, lo - pad);
+  lo = Math.min(lo, 0); hi = Math.max(hi, 0);
+  const pad = (hi - lo) * 0.08 || 20; hi += pad; lo -= pad;
   const { ticks, step } = niceTicks(lo, hi, 5);
   const pl = fs * 4.2, pr = fs * 7.5, pt = fs * 0.8, pb = fs * 1.7;
   const X = t => pl + (t - x0) / (x1 - x0) * (W - pl - pr), Y = v => pt + (hi - v) / (hi - lo) * (H - pt - pb);
   let g = '';
   ticks.forEach(v => { if (v < lo || v > hi) return; const y = Y(v).toFixed(1); g += `<line class="grid-l" x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}"/><text class="axis-t" x="${pl - 8}" y="${y}" text-anchor="end" dominant-baseline="middle">${fmtAxis(v, step)}</text>`; });
   state.market.markers.forEach(mk => { if (mk.kind !== 'day' || mk.tick <= x0 || mk.tick > x1) return; const x = X(mk.tick).toFixed(1); g += `<line x1="${x}" x2="${x}" y1="${pt}" y2="${H - pb}" style="stroke:var(--muted);stroke-dasharray:4 4;opacity:.6"/><text class="axis-t" x="${+x + 5}" y="${H - fs * 0.35}" style="font-weight:700">Jour ${mk.day}</text>`; });
-  const ys = Y(state.settings.startAmount).toFixed(1);
-  g += `<line x1="${pl}" x2="${W - pr}" y1="${ys}" y2="${ys}" style="stroke:var(--muted);stroke-dasharray:2 5;stroke-width:1.5"/><text class="axis-t" x="${pl + 6}" y="${+ys - 6}">Départ ${money0(state.settings.startAmount)}</text>`;
+  const ys = Y(0).toFixed(1);
+  g += `<line x1="${pl}" x2="${W - pr}" y1="${ys}" y2="${ys}" style="stroke:var(--muted);stroke-dasharray:2 5;stroke-width:1.5"/><text class="axis-t" x="${pl + 6}" y="${+ys - 6}">0 = ni gagné ni perdu</text>`;
   const pathOf = wh => wh.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('');
   // gris d'abord, puis couleurs, puis survol
   const order = series.slice().sort((a, b) => ((cols[a.h.id] ? 1 : 0) + (ui.hl === a.h.id ? 2 : 0)) - ((cols[b.h.id] ? 1 : 0) + (ui.hl === b.h.id ? 2 : 0)));
@@ -1142,7 +1135,7 @@ function drawWHover() {
   const rows = G.series.map(s => ({ s, v: valAt(s.wh, t) })).filter(r => r.v != null).sort((a, b) => b.v - a.v);
   g.innerHTML = `<line x1="${x}" x2="${x}" y1="${G.pt}" y2="${G.H - G.pb}" style="stroke:var(--text-2);stroke-width:1;opacity:.6"/>`;
   tip.hidden = false;
-  tip.innerHTML = `<div class="muted" style="margin-bottom:.2rem">Jour ${dayOfTick(t)}</div>` + rows.slice(0, 10).map(r => `<div class="tr"><span><span class="sw" style="background:${G.cols[r.s.h.id] || 'var(--muted)'}"></span> ${esc(r.s.h.name)}</span><b>${money(r.v)}</b></div>`).join('') + (rows.length > 10 ? `<div class="muted">+ ${rows.length - 10} autres</div>` : '');
+  tip.innerHTML = `<div class="muted" style="margin-bottom:.2rem">Jour ${dayOfTick(t)}</div>` + rows.slice(0, 10).map(r => `<div class="tr"><span><span class="sw" style="background:${G.cols[r.s.h.id] || 'var(--muted)'}"></span> ${esc(r.s.h.name)}</span><b>${signed(r.v)}</b></div>`).join('') + (rows.length > 10 ? `<div class="muted">+ ${rows.length - 10} autres</div>` : '');
   const tw = tip.offsetWidth;
   tip.style.left = (x + 14 + tw > G.W ? x - tw - 14 : x + 14) + 'px';
   tip.style.top = G.pt + 'px';
@@ -1159,8 +1152,8 @@ function renderHistory() {
   if (!list.length) { $('#histWrap').innerHTML = `<div class="empty-state">${state.tx.length ? 'Aucune transaction ne correspond à ces filtres.' : 'Aucune transaction pour l\'instant. Utilisez les boutons « Acheter » et « Vendre ».'}</div>`; return; }
   const shown = list.slice(0, 500);
   $('#histWrap').innerHTML = `<p class="muted" style="margin:0 0 .5rem">${list.length} transaction${list.length > 1 ? 's' : ''}${list.length > 500 ? ' (les 500 plus récentes sont affichées, l\'export contient tout)' : ''}</p>
-  <table><thead><tr><th>Heure</th><th>Jour</th><th>Hanih</th><th>Opération</th><th>Action</th><th class="num">Quantité</th><th class="num">Prix</th><th class="num">Total</th><th class="num">Gain sur la vente</th><th class="num">Argent après</th></tr></thead><tbody>${
-    shown.map(t => `<tr><td class="num" style="text-align:left">${dateStr(t.ts)} ${timeStr(t.ts)}</td><td>${t.day}</td><td><b>${esc(t.name)}</b></td><td><span class="op ${t.side}">${t.side === 'buy' ? 'Achat' : 'Vente'}</span></td><td>${esc(t.sname)}</td><td class="num">${t.qty}</td><td class="num">${money(t.price)}</td><td class="num">${money(t.total)}</td><td class="num ${t.pnl == null ? '' : dirCls(t.pnl)}">${t.pnl == null ? '—' : (t.pnl > 0 ? '+' : '') + money(t.pnl)}</td><td class="num">${money(t.cashAfter)}</td></tr>`).join('')
+  <table><thead><tr><th>Heure</th><th>Jour</th><th>Hanih</th><th>Opération</th><th>Action</th><th class="num">Actions</th><th class="num">Prix</th><th class="num">Montant</th><th class="num">Gain sur la vente</th></tr></thead><tbody>${
+    shown.map(t => `<tr><td class="num" style="text-align:left">${dateStr(t.ts)} ${timeStr(t.ts)}</td><td>${t.day}</td><td><b>${esc(t.name)}</b></td><td><span class="op ${t.side}">${t.side === 'buy' ? 'Achat' : 'Vente'}</span></td><td>${esc(t.sname)}</td><td class="num">${qtyStr(t.qty)}</td><td class="num">${money(t.price)}</td><td class="num">${money(t.total)}</td><td class="num ${t.pnl == null ? '' : dirCls(t.pnl)}">${t.pnl == null ? '—' : signed(t.pnl)}</td></tr>`).join('')
   }</tbody></table>`;
 }
 
@@ -1209,9 +1202,7 @@ function renderMadrih() {
   </div>
   <div class="card">
     <h2>Réglages</h2>
-    <div class="row"><label class="field" style="flex:1"><span>Montant de départ</span><input class="input" id="sAmount" type="number" min="1" step="1" value="${st.startAmount}"></label>
-      <label class="field" style="flex:1"><span>Symbole de la monnaie</span><input class="input" id="sCur" maxlength="6" value="${esc(st.currency)}"></label></div>
-    <p class="hint">Le montant de départ s'applique aux nouveaux Hanihim et à ceux qui n'ont encore rien acheté ni vendu.</p>
+    <label class="field"><span>Symbole de la monnaie</span><input class="input" id="sCur" maxlength="6" value="${esc(st.currency)}"></label>
   </div>
   <div class="card">
     <h2>Exporter les résultats</h2>
@@ -1237,7 +1228,7 @@ function renderMadrih() {
 function updDegelPrev() {
   const k = $('#dgK'), p = $('#dgP'), out = $('#dgPrev'); if (!k || !p || !out) return;
   const sid = 'DM_' + k.value.toUpperCase(), s = S(sid), h = holders(sid), v = Number(p.value) || 0;
-  out.textContent = `Prix actuel : ${money(s.price)} (bonus ×${s.price > 0 ? nf2.format(v / s.price) : '—'}). ${h.n} Hanih${h.n > 1 ? 'im' : ''} possède${h.n > 1 ? 'nt' : ''} ${h.q} action${h.q > 1 ? 's' : ''} ${k.value} → ${money(h.q * v)} au total.`;
+  out.textContent = `Prix actuel : ${money(s.price)} (bonus ×${s.price > 0 ? nf2.format(v / s.price) : '—'}). ${h.n} Hanih${h.n > 1 ? 'im' : ''} possède${h.n > 1 ? 'nt' : ''} des ${k.value} → ${money(h.q * v)} au total.`;
 }
 
 /* ================== RENDU GLOBAL ================== */
@@ -1320,11 +1311,10 @@ let order = null;
 const findHanih = name => { const n = String(name || '').trim().toLowerCase(); return n ? state.hanihim.find(h => h.name.toLowerCase() === n) : null; };
 function openOrder(pre = {}) {
   if (guard()) return;
-  if (!state.hanihim.length) { toast("Ajoutez d'abord des Hanihim dans l'onglet Hanihim.", 'err'); switchView('hanihim'); setTimeout(() => $('#addName')?.focus(), 50); return; }
   closeOrder();
   const side = pre.side || 'buy', buy = side === 'buy';
   const h0 = pre.hid ? state.hanihim.find(h => h.id === pre.hid) : null;
-  order = { side, sid: pre.sid || state.selected };
+  order = { side, sid: pre.sid || (buy ? state.selected : null) };
   const wrap = document.createElement('div'); wrap.className = 'modal-backdrop'; wrap.id = 'orderModal';
   wrap.innerHTML = `<div class="modal order-modal ${side}" role="dialog" aria-modal="true" aria-labelledby="oT">
     <div class="modal-head"><h2 id="oT" class="o-title">${buy ? 'Acheter' : 'Vendre'}</h2><button class="btn icon ghost" data-close aria-label="Fermer">✕</button></div>
@@ -1332,8 +1322,10 @@ function openOrder(pre = {}) {
       <input class="input o-name" id="oName" list="oNames" autocomplete="off" placeholder="Tapez le prénom…" value="${esc(h0 ? h0.name : '')}">
       <datalist id="oNames">${state.hanihim.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(h => `<option value="${esc(h.name)}"></option>`).join('')}</datalist>
       <small class="o-cash" id="oCash"></small></label>
-    <div class="field"><span>2. Action</span><div class="o-tiles" id="oTiles"></div></div>
-    <div class="field"><span>3. Combien d'actions ?</span><div class="qty"><button class="btn" data-q="-1" aria-label="Moins">−</button><input class="input" id="oQty" type="number" min="1" step="1" value="1" aria-label="Nombre d'actions"><button class="btn" data-q="1" aria-label="Plus">+</button><button class="btn ghost" data-q="max">Max</button></div></div>
+    <div class="field"><span>2. ${buy ? 'Quelle action ?' : 'Quelle action veut-il vendre ?'}</span><div class="o-tiles" id="oTiles"></div></div>
+    ${buy ? `<div class="field"><span>3. Combien d'argent te donne-t-il ?</span>
+      <div class="qty"><input class="input o-amount" id="oAmt" type="number" min="1" step="1" placeholder="0" aria-label="Montant"><span class="o-cur">${esc(state.settings.currency)}</span>
+      ${[10, 20, 50, 100].map(v => `<button class="btn ghost" data-amt="${v}">${v}</button>`).join('')}</div></div>` : ''}
     <div class="o-total" id="oTotal"></div>
     <div class="order-err" id="oErr" role="alert"></div>
     <button class="btn big ${side}" id="oGo"></button>
@@ -1343,56 +1335,66 @@ function openOrder(pre = {}) {
   wrap.addEventListener('click', e => {
     if (e.target === wrap || e.target.closest('[data-close]')) return closeOrder();
     const t = e.target.closest('[data-tile]'); if (t) { order.sid = t.dataset.tile; $('#oOk').textContent = ''; updateOrder(); return; }
-    const q = e.target.closest('[data-q]');
-    if (q) { const inp = $('#oQty'); let v = parseInt(inp.value, 10) || 0; v = q.dataset.q === 'max' ? Math.max(1, maxQty()) : Math.max(1, v + Number(q.dataset.q)); inp.value = v; $('#oOk').textContent = ''; updateOrder(); }
+    const a = e.target.closest('[data-amt]'); if (a) { $('#oAmt').value = a.dataset.amt; $('#oOk').textContent = ''; updateOrder(); }
   });
   $('#oName').oninput = () => { $('#oOk').textContent = ''; updateOrder(); };
-  $('#oQty').oninput = () => { $('#oOk').textContent = ''; updateOrder(); };
-  [$('#oName'), $('#oQty')].forEach(el => el.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (el.id === 'oName' && findHanih(el.value)) $('#oQty').select(); else submitOrder(); } });
+  $('#oName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (buy) $('#oAmt').focus(); else submitOrder(); } };
+  if (buy) { $('#oAmt').oninput = () => { $('#oOk').textContent = ''; updateOrder(); }; $('#oAmt').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submitOrder(); } }; }
   $('#oGo').onclick = submitOrder;
   updateOrder();
-  setTimeout(() => { const n = $('#oName'); if (!n) return; if (h0) $('#oQty')?.select(); else n.focus(); }, 0);
+  setTimeout(() => { if (!$('#oName')) return; if (h0 && buy) $('#oAmt').focus(); else $('#oName').focus(); }, 0);
 }
 function closeOrder() { const m = $('#orderModal'); if (m) m.remove(); order = null; }
-function maxQty() {
-  const h = findHanih($('#oName')?.value), s = S(order.sid); if (!h) return 0;
-  return order.side === 'buy' ? (s.price > 0 ? Math.floor((h.cash + 1e-9) / s.price) : 0) : (h.hold[order.sid] || 0);
-}
 function updateOrder() {
   if (!order || !$('#orderModal')) return;
-  const buy = order.side === 'buy', name = $('#oName').value, h = findHanih(name);
-  $('#oCash').innerHTML = h ? `Argent : <b>${money(h.cash)}</b>` : (name.trim() ? '<span class="down">Ce nom n\'est pas dans la liste des Hanihim.</span>' : '');
-  $('#oTiles').innerHTML = DEFS.map(d => {
-    const s = S(d.id), c = chg(s), held = h ? (h.hold[d.id] || 0) : 0;
-    const off = buy ? !!canBuy(d.id) : (h && !held);
-    return `<button class="o-tile${d.id === order.sid ? ' on' : ''}${off ? ' off' : ''}" data-tile="${d.id}" aria-pressed="${d.id === order.sid}">
+  const buy = order.side === 'buy', name = $('#oName').value.trim(), h = findHanih(name), cur = state.settings.currency;
+  if (buy) $('#oCash').innerHTML = h ? `A déjà donné ${money(h.invested)} · résultat : <span class="${dirCls(gain(h))}">${gain(h) > 0 ? '+' : ''}${money(gain(h))}</span>` : (name ? `Nouveau Hanih : <b>${esc(name)}</b> sera ajouté à la liste.` : '');
+  else $('#oCash').innerHTML = h ? (Object.keys(h.hold).length ? `Ses placements valent <b>${money(value(h))}</b> en tout.` : `<span class="down">${esc(h.name)} n'a rien à vendre.</span>`) : (name ? '<span class="down">Ce nom n\'est pas dans la liste des Hanihim.</span>' : '');
+  // tuiles
+  let ids = DEFS.map(d => d.id);
+  if (!buy) { ids = h ? ids.filter(id => h.hold[id]) : []; if (!ids.includes(order.sid)) order.sid = ids[0] || null; }
+  $('#oTiles').innerHTML = ids.length ? ids.map(id => {
+    const d = DEF[id], s = S(id), c = chg(s);
+    const held = h ? (h.hold[id] || 0) : 0, worth = held * s.price;
+    const off = buy && !!canBuy(id);
+    return `<button class="o-tile${id === order.sid ? ' on' : ''}${off ? ' off' : ''}" data-tile="${id}" aria-pressed="${id === order.sid}">
       <span class="o-tn">${esc(d.group === 'degel' ? 'Degel · ' + d.name : d.name)}</span>
       <span class="o-tp">${num(s.price)} <small class="${dirCls(c)}">${arrow(c)}</small></span>
-      ${held ? `<span class="o-th">possède ${held}</span>` : ''}</button>`;
-  }).join('');
-  const s = S(order.sid), q = parseInt($('#oQty').value, 10) || 0, total = round2(s.price * q);
-  $('#oTotal').innerHTML = `<div class="o-line"><span>${q} × ${esc(fullName(order.sid))}</span><span>à ${money(s.price)}</span></div>
-    <div class="o-sum"><span>${buy ? 'Total à payer' : 'Total reçu'}</span><b>${money(total)}</b></div>`;
-  const go = $('#oGo');
-  go.textContent = h ? `${buy ? 'Acheter' : 'Vendre'} pour ${h.name}` : (buy ? 'Acheter' : 'Vendre');
-  let warn = '';
-  if (!h) warn = '';
-  else if (q < 1) warn = 'Choisissez au moins 1 action.';
-  else if (buy) { const why = canBuy(order.sid); if (why) warn = why; else if (total > h.cash + 1e-9) warn = `Pas assez d'argent : ${h.name} peut en acheter ${maxQty()} au maximum.`; }
-  else { const held = h.hold[order.sid] || 0; if (q > held) warn = held ? `${h.name} n'en a que ${held}.` : `${h.name} ne possède pas cette action.`; }
-  go.disabled = !h || !!warn;
+      ${held ? `<span class="o-th">${buy ? 'a déjà ' + money0(worth) : 'vaut ' + money(worth)}</span>` : ''}</button>`;
+  }).join('') : `<span class="muted">${h ? 'Aucun placement à vendre.' : 'Tapez d\'abord le prénom.'}</span>`;
+  const go = $('#oGo'); let warn = '';
+  if (buy) {
+    const amt = round2(Number($('#oAmt').value) || 0), s = S(order.sid), shares = s.price > 0 ? amt / s.price : 0;
+    $('#oTotal').innerHTML = `<div class="o-line"><span>${esc(fullName(order.sid))}</span><span>prix : ${money(s.price)}</span></div>
+      <div class="o-sum"><span>${amt > 0 ? `Il reçoit ${qtyStr(shares)} action${shares >= 2 ? 's' : ''}` : 'Il met'}</span><b>${money(amt)}</b></div>`;
+    go.textContent = name ? `Investir ${money(amt)} pour ${h ? h.name : name}` : 'Investir';
+    if (canBuy(order.sid)) warn = canBuy(order.sid);
+    go.disabled = !name || !(amt > 0) || !!warn;
+  } else {
+    const held = h && order.sid ? (h.hold[order.sid] || 0) : 0;
+    if (held) {
+      const s = S(order.sid), total = round2(held * s.price), put = h.cost[order.sid] || 0, g = total - put;
+      $('#oTotal').innerHTML = `<div class="o-line"><span>Il avait mis ${money(put)} sur ${esc(fullName(order.sid))}</span><span class="${dirCls(g)}">${g > 0 ? '+' : ''}${money(g)}</span></div>
+        <div class="o-sum"><span>Rends-lui</span><b class="${dirCls(g)}">${money(total)}</b></div>`;
+      go.textContent = `Vendre et rendre ${money(total)}`;
+    } else { $('#oTotal').innerHTML = ''; go.textContent = 'Vendre'; }
+    go.disabled = !held;
+  }
   $('#oErr').textContent = warn;
 }
 function submitOrder() {
-  if (!order) return;
-  const h = findHanih($('#oName').value);
-  if (!h) { $('#oErr').textContent = 'Tapez le prénom d\'un Hanih de la liste.'; $('#oName').focus(); return; }
-  const r = trade(h.id, order.sid, parseInt($('#oQty').value, 10), order.side);
+  if (!order || $('#oGo').disabled) return;
+  const buy = order.side === 'buy', name = $('#oName').value.trim();
+  let h = findHanih(name);
+  if (!h && buy && name) h = createHanih(name);
+  if (!h) { $('#oErr').textContent = 'Tapez le prénom d\'un Hanih.'; $('#oName').focus(); return; }
+  const r = trade(h.id, order.sid, buy ? Number($('#oAmt').value) : null, order.side);
   if (!r.ok) { $('#oErr').textContent = r.msg; $('#oOk').textContent = ''; return; }
   toast('✔ ' + r.msg, 'ok');
-  $('#oName').value = ''; $('#oQty').value = 1;
+  $('#oName').value = ''; if (buy) $('#oAmt').value = '';
+  const dl = $('#oNames'); if (dl) dl.innerHTML = state.hanihim.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')).map(x => `<option value="${esc(x.name)}"></option>`).join('');
   updateOrder();
-  $('#oOk').textContent = '✔ ' + r.msg + ' Au suivant !';
+  $('#oOk').innerHTML = buy ? '✔ ' + esc(r.msg) + ' Au suivant !' : `<span class="o-give">Rends ${money(r.total)} à ${esc(h.name)}</span>`;
   $('#oName').focus();
 }
 
@@ -1405,39 +1407,38 @@ function download(name, content, type) {
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-const holdText = h => Object.entries(h.hold).map(([sid, q]) => `${fullName(sid)} ×${q}`).join(', ');
+const holdText = h => Object.entries(h.hold).map(([sid, q]) => `${fullName(sid)} (${csvNum(q * S(sid).price)})`).join(', ');
 function exportRanking() {
-  const rows = [['Rang', 'Hanih', 'Valeur totale', 'Argent liquide', 'Valeur des actions', 'Montant de départ', 'Gain / perte', 'Gain / perte (%)', 'Nombre de transactions', 'Actions détenues']];
-  ranking().forEach((r, i) => rows.push([i + 1, r.h.name, csvNum(r.v), csvNum(r.h.cash), csvNum(r.sv), csvNum(r.h.start), csvNum(r.v - r.h.start), csvNum(r.h.start ? (r.v - r.h.start) / r.h.start * 100 : 0), state.tx.filter(t => t.hid === r.h.id).length, holdText(r.h)]));
+  const rows = [['Rang', 'Hanih', 'Gain / perte', 'Gain / perte (%)', 'Argent donné', 'Argent récupéré', 'Placements valent maintenant', 'Nombre de transactions', 'Placements en cours']];
+  ranking().forEach((r, i) => rows.push([i + 1, r.h.name, csvNum(r.g), csvNum(gainPct(r.h) * 100), csvNum(r.h.invested), csvNum(r.h.received), csvNum(r.v), state.tx.filter(t => t.hid === r.h.id).length, holdText(r.h)]));
   download(`bourse-classement-${today()}.csv`, csv(rows), 'text/csv;charset=utf-8');
 }
 function exportHistory() {
-  const rows = [['Date', 'Heure', 'Jour', 'Hanih', 'Opération', 'Action', 'Quantité', 'Prix unitaire', 'Total', 'Gain sur la vente', 'Argent après']];
-  state.tx.forEach(t => rows.push([dateStr(t.ts), timeStr(t.ts), t.day, t.name, t.side === 'buy' ? 'Achat' : 'Vente', t.sname, t.qty, csvNum(t.price), csvNum(t.total), t.pnl == null ? '' : csvNum(t.pnl), csvNum(t.cashAfter)]));
+  const rows = [['Date', 'Heure', 'Jour', 'Hanih', 'Opération', 'Action', "Nombre d'actions", 'Prix', 'Montant', 'Gain sur la vente']];
+  state.tx.forEach(t => rows.push([dateStr(t.ts), timeStr(t.ts), t.day, t.name, t.side === 'buy' ? 'Achat' : 'Vente', t.sname, String(Math.round(t.qty * 1000) / 1000).replace('.', ','), csvNum(t.price), csvNum(t.total), t.pnl == null ? '' : csvNum(t.pnl)]));
   download(`bourse-historique-${today()}.csv`, csv(rows), 'text/csv;charset=utf-8');
 }
 function exportPortfolios() {
-  const rows = [['Hanih', 'Action', 'Quantité', "Prix moyen d'achat", 'Prix actuel', 'Valeur', 'Plus / moins-value']];
-  state.hanihim.forEach(h => { const e = Object.entries(h.hold); if (!e.length) rows.push([h.name, '(aucune action)', 0, '', '', '', '']); e.forEach(([sid, q]) => { const avg = (h.cost[sid] || 0) / q, cur = S(sid).price; rows.push([h.name, fullName(sid), q, csvNum(avg), csvNum(cur), csvNum(cur * q), csvNum((cur - avg) * q)]); }); });
+  const rows = [['Hanih', 'Action', 'Il a mis', "Nombre d'actions", 'Prix actuel', 'Vaut maintenant', 'Gain / perte']];
+  state.hanihim.forEach(h => { const e = Object.entries(h.hold); if (!e.length) rows.push([h.name, '(aucun placement)', '', '', '', '', '']); e.forEach(([sid, q]) => { const put = h.cost[sid] || 0, cur = S(sid).price; rows.push([h.name, fullName(sid), csvNum(put), String(Math.round(q * 1000) / 1000).replace('.', ','), csvNum(cur), csvNum(cur * q), csvNum(cur * q - put)]); }); });
   download(`bourse-portefeuilles-${today()}.csv`, csv(rows), 'text/csv;charset=utf-8');
 }
 function exportReport() {
   const rk = ranking();
   const secs = rk.map((r, i) => {
-    const tx = state.tx.filter(t => t.hid === r.h.id), g = r.v - r.h.start, gp = r.h.start ? g / r.h.start : 0;
+    const tx = state.tx.filter(t => t.hid === r.h.id), g = r.g, gp = gainPct(r.h);
     const e = Object.entries(r.h.hold);
-    const buys = tx.filter(t => t.side === 'buy').reduce((a, t) => a + t.total, 0), sells = tx.filter(t => t.side === 'sell').reduce((a, t) => a + t.total, 0);
-    return `<section><h2>${i + 1}. ${esc(r.h.name)} <span class="${gp >= 0 ? 'up' : 'down'}">${money(r.v)} (${pct(gp)})</span></h2>
-      <p>Départ : ${money(r.h.start)} · Argent liquide : ${money(r.h.cash)} · Actions : ${money(r.sv)} · ${tx.length} transaction(s) · Acheté pour ${money(buys)} · Vendu pour ${money(sells)}</p>
-      <p><b>Possède encore :</b> ${e.length ? e.map(([sid, q]) => `${esc(fullName(sid))} ×${q}`).join(', ') : 'aucune action'}</p>
-      ${tx.length ? `<table><tr><th>Quand</th><th>Jour</th><th>Opération</th><th>Action</th><th>Qté</th><th>Prix</th><th>Total</th><th>Gain sur la vente</th></tr>${tx.map(t => `<tr><td>${dateStr(t.ts)} ${timeStr(t.ts)}</td><td>${t.day}</td><td>${t.side === 'buy' ? 'Achat' : 'Vente'}</td><td>${esc(t.sname)}</td><td>${t.qty}</td><td>${money(t.price)}</td><td>${money(t.total)}</td><td>${t.pnl == null ? '—' : money(t.pnl)}</td></tr>`).join('')}</table>` : '<p><i>Aucune transaction.</i></p>'}
+        return `<section><h2>${i + 1}. ${esc(r.h.name)} <span class="${g >= 0 ? 'up' : 'down'}">${signed(g)} (${pct(gp)})</span></h2>
+      <p>A donné ${money(r.h.invested)} · A récupéré ${money(r.h.received)} · Placements en cours : ${money(r.v)} · ${tx.length} transaction(s)</p>
+      <p><b>Placements en cours :</b> ${e.length ? e.map(([sid, q]) => `${esc(fullName(sid))} (vaut ${money(q * S(sid).price)})`).join(', ') : 'aucun'}</p>
+      ${tx.length ? `<table><tr><th>Quand</th><th>Jour</th><th>Opération</th><th>Action</th><th>Actions</th><th>Prix</th><th>Montant</th><th>Gain sur la vente</th></tr>${tx.map(t => `<tr><td>${dateStr(t.ts)} ${timeStr(t.ts)}</td><td>${t.day}</td><td>${t.side === 'buy' ? 'Achat' : 'Vente'}</td><td>${esc(t.sname)}</td><td>${qtyStr(t.qty)}</td><td>${money(t.price)}</td><td>${money(t.total)}</td><td>${t.pnl == null ? '—' : money(t.pnl)}</td></tr>`).join('')}</table>` : '<p><i>Aucune transaction.</i></p>'}
     </section>`;
   }).join('');
   const prices = DEFS.map(d => { const s = S(d.id), t = s.first > 0 ? (s.price - s.first) / s.first : 0; return `<tr><td>${esc(fullName(d.id))}</td><td>${money(s.first)}</td><td>${money(s.price)}</td><td class="${t >= 0 ? 'up' : 'down'}">${pct(t)}</td></tr>`; }).join('');
   const dg = state.market.degel;
   const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport Bourse de la Hanoar ${today()}</title><style>body{font-family:system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#111}h1{margin-bottom:.2rem}h2{font-size:1.15rem;margin-top:2rem;border-bottom:2px solid #ddd;padding-bottom:.3rem}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e5e5e5;padding:.3rem .4rem;text-align:left}.up{color:#0b8a3e}.down{color:#c93434}section{page-break-inside:avoid}</style></head><body>
     <h1>Bourse de la Hanoar — rapport</h1><p>Exporté le ${dateStr(Date.now())} à ${timeStr(Date.now())} · Jour ${state.market.day} · ${state.hanihim.length} Hanihim · ${state.tx.length} transactions${dg.resolved ? ` · Degel Maha gagné par les ${esc(dg.winner)}` : ''}</p>
-    <h2>Classement</h2><table><tr><th>#</th><th>Hanih</th><th>Valeur totale</th><th>Résultat</th></tr>${rk.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.h.name)}</td><td>${money(r.v)}</td><td class="${r.v >= r.h.start ? 'up' : 'down'}">${money(r.v - r.h.start)} (${pct(r.h.start ? (r.v - r.h.start) / r.h.start : 0)})</td></tr>`).join('')}</table>
+    <h2>Classement</h2><table><tr><th>#</th><th>Hanih</th><th>A donné</th><th>Gain / perte</th></tr>${rk.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.h.name)}</td><td>${money(r.h.invested)}</td><td class="${r.g >= 0 ? 'up' : 'down'}">${signed(r.g)} (${pct(gainPct(r.h))})</td></tr>`).join('')}</table>
     <h2>Les actions</h2><table><tr><th>Action</th><th>Prix au Jour 1</th><th>Prix final</th><th>Évolution</th></tr>${prices}</table>
     <h2 style="border:0;margin-top:2.5rem">Détail par Hanih</h2>${secs}</body></html>`;
   download(`bourse-rapport-${today()}.html`, html, 'text/html;charset=utf-8');
@@ -1457,7 +1458,7 @@ async function resetAll() {
   if (guard()) return;
   const ok = await dialog({ title: 'Tout remettre à zéro ?', body: '<p>Tous les Hanihim, leur argent, leurs actions, les prix et l\'historique seront effacés. Impossible de revenir en arrière.</p><p>Pensez à exporter les résultats avant.</p>', ok: 'Oui, tout effacer', danger: true });
   if (!ok) return;
-  const keep = { startAmount: state.settings.startAmount, currency: state.settings.currency, speed: state.settings.speed, flashFreq: state.settings.flashFreq };
+  const keep = { currency: state.settings.currency, speed: state.settings.speed, flashFreq: state.settings.flashFreq };
   state = freshState(keep); ui.expanded.clear(); ui.hl = null; ui.lastBanner = null; ui.filt = { h: '', s: '', side: '' };
   closeOrder(); save(); schedule(); renderAll(); toast('Tout a été remis à zéro.', 'ok');
 }
@@ -1496,7 +1497,6 @@ function bind() {
 
   // Hanihim
   $('#addForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#addName').value; if (!v.trim()) return; addHanihim(v); $('#addName').value = ''; $('#addName').focus(); });
-  $('#startAmount').addEventListener('change', e => setStartAmount(e.target.value));
   $('#hTableWrap').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b) return; const hid = b.dataset.hid;
     const a = b.dataset.act;
@@ -1542,7 +1542,6 @@ function bind() {
     if (guard()) return;
     if (id === 'mSpeed') { state.settings.speed = e.target.value; save(); schedule(); renderHeader(); }
     else if (id === 'mFreq') { state.settings.flashFreq = e.target.value; save(); }
-    else if (id === 'sAmount') setStartAmount(e.target.value);
     else if (id === 'sCur') { state.settings.currency = e.target.value.trim(); save(); renderHeader(); renderTicker(); }
   });
   $('#importFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
