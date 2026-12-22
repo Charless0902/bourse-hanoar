@@ -48,6 +48,8 @@ h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mut
 .tabs button.active{background:var(--surface-3);color:var(--text)}
 .top-actions{display:flex;align-items:center;gap:.45rem;margin-left:auto;flex-wrap:wrap}
 .badge{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .65rem;border-radius:999px;background:var(--surface-3);font-weight:700;font-size:.85rem;white-space:nowrap}
+.badge[hidden]{display:none}
+.badge.cloud-off{background:var(--warn);color:#111}
 .badge.day3{background:var(--down-bg);color:var(--down)}
 .live{display:inline-flex;align-items:center;gap:.4rem;font-weight:700;font-size:.85rem;white-space:nowrap}
 .live .dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--muted)}
@@ -303,6 +305,7 @@ tr.detail td{background:var(--surface-2)}
   </nav>
   <div class="top-actions">
     <span class="badge" id="dayBadge">Jour 1</span>
+    <span class="badge" id="cloudChip" hidden></span>
     <span class="live" id="liveChip"><span class="dot"></span><span id="liveTxt">En pause</span></span>
     <button class="btn main-only" id="btnPause" title="Pause / reprendre (barre d'espace)">▶ Reprendre</button>
     <select class="sel main-only" id="speedSel" title="Vitesse du marché" aria-label="Vitesse du marché">
@@ -317,6 +320,7 @@ tr.detail td{background:var(--surface-2)}
   </div>
 </header>
 <div class="ticker" aria-label="Cours en direct"><div class="ticker-track" id="tickerTrack"></div></div>
+<div class="passive-bar" id="cloudBar" role="status" hidden></div>
 <div class="passive-bar" id="passiveBar" hidden>
   <span>La bourse est pilotée depuis une autre fenêtre ou un autre onglet. Ici, tout est en lecture seule.</span>
   <button class="btn small" id="btnTake">Piloter depuis cette fenêtre</button>
@@ -409,7 +413,9 @@ tr.detail td{background:var(--surface-2)}
 
 /* ================== CONSTANTES ================== */
 const KEY = 'hh-bourse-v2', STAMP = KEY + '-stamp', PREF = KEY + '-prefs';
-const VIEWER = location.hash === '#ecran';
+const FIREBASE_URL = 'https://bourse-hanoar-default-rtdb.europe-west1.firebasedatabase.app';   // adresse de la Realtime Database, sans / à la fin
+const VIEWER = location.hash.startsWith('#ecran');
+const HASH_CODE = (location.hash.match(/partage=([A-Za-z0-9]{20,64})/) || [])[1] || null;
 const MY_ID = Math.random().toString(36).slice(2, 10);
 const SPEEDS = { lent: 6000, normal: 3000, rapide: 1500, turbo: 750 };
 const FLASH_FREQ = { off: 0, rare: 1 / 60, normal: 1 / 30, frequent: 1 / 14 };
@@ -593,13 +599,20 @@ function migrate(s) {
 }
 let state, passive = false, storageOK = true;
 function loadFromStorage() {
-  try { const raw = localStorage.getItem(KEY); return migrate(raw ? JSON.parse(raw) : null); }
-  catch (e) { storageOK = false; return freshState(); }
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); return migrate(raw ? JSON.parse(raw) : null); }
+  catch (e) {
+    // sauvegarde illisible : on la met de côté au lieu de l'écraser
+    if (raw) try { localStorage.setItem(KEY + '-illisible-' + Date.now(), raw); } catch (e2) {}
+    storageOK = false; return freshState();
+  }
 }
 let lastStamp = null, saveTimer = null;
 function save() {
   if (VIEWER || passive) return;
   clearTimeout(saveTimer); saveTimer = null;
+  if (cloud.code && cloud.ready) { cloudSave(); return; }
+  if (cloud.code) return;   // connexion en cours : on n'écrit rien
   state.writerId = MY_ID; state.savedAt = Date.now();
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
@@ -613,7 +626,7 @@ function save() {
 }
 function saveSoon() { if (!saveTimer) saveTimer = setTimeout(save, 1200); }
 const readOnly = () => VIEWER || passive;
-function guard() { if (readOnly()) { toast('Cette fenêtre est en lecture seule.', 'err'); return true; } return false; }
+function guard() { if (readOnly()) { toast('Cette fenêtre est en lecture seule.', 'err'); return true; } if (cloud.code && !cloud.ready) { toast('Attends que la bourse partagée soit ouverte.', 'err'); return true; } return false; }
 
 /* préférences locales (par navigateur) */
 let prefs = { theme: 'dark', view: 'marche', range: 'jour' };
@@ -624,6 +637,313 @@ function savePrefs() { try { localStorage.setItem(PREF, JSON.stringify(prefs)); 
 const ui = { view: VIEWER ? (prefs.view === 'classement' ? 'classement' : 'marche') : prefs.view, range: prefs.range,
   expanded: new Set(), hl: null, tickPrev: {}, animTick: -1, bigHover: null, wHover: null, lastBanner: null,
   viewerSel: null, lastMainSel: null, filt: { h: '', s: '', side: '' }, lastOrderHid: null };
+
+/* ================== PARTAGE EN DIRECT (Firebase Realtime Database) ==================
+   Une bourse partagée vit dans /bourses/<code secret>/ :
+     sync/live  prix du moment, écrits par l'ordinateur qui pilote
+     sync/mkt   jour, réglages, flashs… (écrit seulement quand ça change)
+     sync/h     les Hanihim          sync/tx  les transactions (jamais modifiées ni effacées)
+     snap, tail photo complète toutes les 2 minutes et prix depuis, pour les graphiques
+   L'argent de chacun est toujours recalculé à partir des transactions.
+   La sauvegarde locale d'avant le partage (KEY) n'est jamais touchée. */
+const cloud = { code: null, ready: false, db: {}, es: null, lastMsg: 0, lastLiveAt: 0, pilot: false, seenTake: false,
+  outbox: [], flushing: false, mktSent: null, sending: false, dirty: false, snapAt: 0, snapTick: -1, tail: new Set(), error: '' };
+const cloudURL = p => `${FIREBASE_URL}/bourses/${cloud.code}${p ? '/' + p : ''}.json`;
+const sharedKey = () => KEY + '-partage-' + cloud.code;
+const shareLink = () => location.href.split('#')[0] + '#partage=' + cloud.code;
+function newCode() { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; const out = []; while (out.length < 24) { const b = crypto.getRandomValues(new Uint8Array(1))[0]; if (b < 224) out.push(a[b % 56]); } return out.join(''); }
+async function cloudReq(method, path, body) {
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
+  try { return await fetch(cloudURL(path), { method, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal, cache: 'no-store' }); }
+  finally { clearTimeout(to); }
+}
+/* ---- ce qu'on envoie ---- */
+const liveBody = () => ({ pilot: MY_ID, tick: state.market.tick, ts: Date.now(), p: DEFS.map(d => S(d.id).price).join('|') });
+function mktJSON() {
+  const m = state.market;
+  return JSON.stringify({ running: m.running, day: m.day, crash: m.crash, markers: m.markers, degel: m.degel, settings: state.settings, news: state.news, banner: state.banner, seq: state.seq,
+    st: Object.fromEntries(DEFS.map(d => { const s = S(d.id); return [d.id, [s.open, s.first, s.status, s.driftMul]]; })) });
+}
+const hBody = (h, i) => ({ name: h.name, created: h.created || 0, ord: h.ord ?? i });
+const txBody = t => { const o = { ts: t.ts, day: t.day, tick: t.tick, hid: t.hid, name: t.name, side: t.side, sid: t.sid, sname: t.sname, qty: t.qty, price: t.price, total: t.total }; if (t.pnl != null) o.pnl = t.pnl; return o; };
+function snapBody() { const s = Object.assign({}, state); delete s.writerId; return JSON.stringify(s); }
+
+/* ---- l'argent, recalculé à partir des transactions ---- */
+function foldTx(list) {
+  const by = {};
+  list.slice().sort((a, b) => a.ts - b.ts || (String(a.id) < String(b.id) ? -1 : 1)).forEach(t => {
+    const h = by[t.hid] = by[t.hid] || { invested: 0, received: 0, hold: {}, cost: {} };
+    if (t.side === 'buy') {
+      h.hold[t.sid] = (h.hold[t.sid] || 0) + t.qty; h.cost[t.sid] = round2((h.cost[t.sid] || 0) + t.total); h.invested = round2(h.invested + t.total);
+    } else {
+      const held = h.hold[t.sid] || 0, left = held - t.qty;
+      if (left > held * 1e-9 && left > 1e-12) { h.cost[t.sid] = round2(h.cost[t.sid] * left / held); h.hold[t.sid] = left; } else { delete h.hold[t.sid]; delete h.cost[t.sid]; }
+      h.received = round2(h.received + t.total);
+    }
+  });
+  return by;
+}
+function pendingAt(prefix) { const o = {}; cloud.outbox.forEach(x => { if (x.path.startsWith(prefix)) o[x.path.slice(prefix.length)] = x.body; }); return o; }
+function rebuild() {
+  const hs = Object.assign({}, cloud.db.h, pendingAt('sync/h/')), txs = Object.assign({}, pendingAt('sync/tx/'), cloud.db.tx);
+  const old = new Map(state.hanihim.map(h => [h.id, h]));
+  const okId = id => /^[\w-]+$/.test(id);
+  state.tx = Object.entries(txs).filter(([id, t]) => okId(id) && t && DEF[t.sid] && ['qty', 'price', 'total', 'ts'].every(k => Number.isFinite(t[k]))).map(([id, t]) => Object.assign({ pnl: null }, t, { id, name: hs[t.hid]?.name || t.name })).sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1));
+  const by = foldTx(state.tx);
+  state.hanihim = Object.entries(hs).filter(([id, h]) => okId(id) && h && h.name && !h.deleted).sort((a, b) => a[1].ord - b[1].ord || (a[0] < b[0] ? -1 : 1)).map(([id, r]) => {
+    const h = old.get(id) || { id, wh: [[state.market.tick, 0]] };
+    return Object.assign(h, { name: r.name, created: r.created || 0, ord: r.ord }, by[id] || { invested: 0, received: 0, hold: {}, cost: {} });
+  });
+}
+
+/* ---- file d'attente : rien n'est oublié tant que le serveur n'a pas répondu ---- */
+function enqueue(path, body) {
+  const same = path.startsWith('sync/h/') ? cloud.outbox.find((x, i) => x.path === path && !(i === 0 && cloud.flushing)) : null;
+  if (same) same.body = body; else cloud.outbox.push({ path, body });
+}
+const outKey = () => sharedKey() + '-attente-' + MY_ID;
+function saveOutbox() {
+  try { if (cloud.outbox.length) localStorage.setItem(outKey(), JSON.stringify(cloud.outbox)); else localStorage.removeItem(outKey()); }
+  catch (e) { toast('Attention : ce navigateur ne peut plus rien garder. Ne ferme pas cette page tant que tout n\'est pas envoyé.', 'err'); }
+}
+function loadOutboxes() {   // reprend aussi ce qu'une fenêtre fermée hors ligne n'avait pas pu envoyer
+  if (VIEWER) return;
+  const pre = sharedKey() + '-attente-', keys = Object.keys(localStorage).filter(k => k.startsWith(pre) && k !== outKey());
+  keys.forEach(k => { try { JSON.parse(localStorage.getItem(k)).forEach(x => cloud.outbox.push(x)); } catch (e) {} });
+  if (keys.length) { saveOutbox(); keys.forEach(k => localStorage.removeItem(k)); }
+}
+function saveShared() {
+  if (!cloud.code || VIEWER) return;
+  const slim = Object.assign({}, state, { stocks: Object.fromEntries(DEFS.map(d => [d.id, Object.assign({}, S(d.id), { hist: S(d.id).hist.slice(-1) })])), hanihim: state.hanihim.map(h => Object.assign({}, h, { wh: h.wh.slice(-1) })) });
+  try { localStorage.setItem(sharedKey(), JSON.stringify({ state: slim })); storageOK = true; } catch (e) { storageOK = false; }
+  saveOutbox();
+}
+function cloudSave() {
+  if (!cloud.ready || VIEWER) return;
+  const hp = pendingAt('sync/h/'), tp = pendingAt('sync/tx/'), dbh = cloud.db.h || {}, dbt = cloud.db.tx || {};
+  const here = new Set();
+  state.hanihim.forEach((h, i) => {
+    here.add(h.id); const known = hp[h.id] || dbh[h.id];
+    if (!known || known.name !== h.name || known.deleted) enqueue('sync/h/' + h.id, hBody(h, i));
+  });
+  Object.keys(Object.assign({}, dbh, hp)).forEach(id => { const k = hp[id] || dbh[id]; if (!here.has(id) && !k.deleted) enqueue('sync/h/' + id, Object.assign({}, k, { deleted: true })); });
+  state.tx.forEach(t => { if (!dbt[t.id] && !tp[t.id]) enqueue('sync/tx/' + t.id, txBody(t)); });
+  if (cloud.pilot) { cloud.dirty = true; sendMarket(); }
+  saveShared(); flushOutbox(); renderCloud();
+}
+async function flushOutbox() {
+  if (cloud.flushing || !cloud.outbox.length || VIEWER) return;
+  cloud.flushing = true;
+  try {
+    while (cloud.outbox.length) {
+      const x = cloud.outbox[0], r = await cloudReq('PUT', x.path, x.body);
+      if (r.ok) { setPath(cloud.db, x.path.slice(5), x.body); }
+      else if (r.status === 401 || r.status === 403) {
+        // déjà enregistré ? soit c'est notre propre envoi (réponse perdue), soit l'autre ordinateur a été plus rapide
+        const g = await cloudReq('GET', x.path); if (!g.ok) throw new Error('lecture ' + g.status);
+        const v = await g.json(); if (!v) throw new Error('refus ' + r.status);
+        setPath(cloud.db, x.path.slice(5), v);
+        if (x.path.startsWith('sync/tx/') && (v.ts !== x.body.ts || v.total !== x.body.total)) {
+          dialog({ title: 'Déjà vendu sur l\'autre ordinateur', body: `<p>La vente de <b>${esc(x.body.sname)}</b> pour <b>${esc(x.body.name)}</b> a déjà été faite sur l'autre ordinateur (${money(v.total)}).</p><p><b>Ne rends pas l'argent une deuxième fois.</b></p>`, ok: 'Compris', cancel: '' });
+        }
+      } else throw new Error('envoi ' + r.status);
+      cloud.outbox.shift(); cloud.error = ''; saveShared();
+    }
+    rebuild();
+  } catch (e) { cloud.error = 'Envoi impossible'; }
+  cloud.flushing = false; renderCloud();
+}
+async function sendMarket() {
+  if (!cloud.pilot || cloud.sending || !cloud.dirty) return;
+  cloud.sending = true; cloud.dirty = false;
+  try {
+    const j = mktJSON(), live = liveBody(), body = { 'sync/live': live }, k = 't' + live.tick;
+    if (j !== cloud.mktSent) body['sync/mkt'] = { pilot: MY_ID, j };
+    body['tail/' + k] = { p: live.p, ts: live.ts }; cloud.tail.add(k);
+    let old = [];
+    const photo = live.tick !== cloud.snapTick && Date.now() - cloud.snapAt > 120000;
+    if (photo) { body.snap = snapBody(); old = [...cloud.tail].filter(x => x !== k); old.forEach(x => body['tail/' + x] = null); }
+    const r = await cloudReq('PATCH', '', body);
+    if (r.ok) { if (body['sync/mkt']) cloud.mktSent = j; if (photo) { cloud.snapAt = Date.now(); cloud.snapTick = live.tick; old.forEach(x => cloud.tail.delete(x)); } cloud.error = ''; }
+    else if (r.status === 401 || r.status === 403) losePilot();
+    else throw new Error('marché ' + r.status);
+  } catch (e) { cloud.dirty = true; cloud.error = 'Envoi impossible'; }
+  cloud.sending = false; renderCloud();
+  if (cloud.dirty && !cloud.error) sendMarket();
+}
+
+/* ---- ce qu'on reçoit ---- */
+function setPath(root, path, val) {
+  const ks = path.split('/').filter(Boolean);
+  if (!ks.length) return;
+  let o = root; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = (o[ks[i]] && typeof o[ks[i]] === 'object') ? o[ks[i]] : {};
+  const k = ks[ks.length - 1]; if (val === null) delete o[k]; else o[k] = val;
+}
+function applyMkt() {
+  const raw = cloud.db.mkt?.j; if (!raw || raw === cloud.mktSent) return false;
+  const k = JSON.parse(raw); cloud.mktSent = raw;
+  Object.assign(state.market, { running: k.running, day: k.day, crash: k.crash, markers: k.markers, degel: k.degel });
+  state.settings = Object.assign(state.settings, k.settings); state.news = k.news || []; state.banner = k.banner; state.seq = Math.max(state.seq, k.seq || 1);
+  DEFS.forEach(d => { const v = k.st[d.id]; if (v) { const s = S(d.id); s.open = v[0]; s.first = v[1]; s.status = v[2]; s.driftMul = v[3]; } });
+  return true;
+}
+function applyLive() {
+  const l = cloud.db.live; if (!l) return;
+  const ps = String(l.p).split('|').map(Number), m = state.market;
+  if (l.tick !== m.tick) snapshotPrev();
+  m.tick = l.tick;
+  DEFS.forEach((d, i) => { if (isFinite(ps[i])) { S(d.id).price = ps[i]; pushHist(S(d.id), ps[i]); } });
+  if (Math.abs(m.tick - (cloud.wTick ?? -9)) >= 4) { cloud.wTick = m.tick; recordWealth(); }
+}
+function losePilot() {
+  if (!cloud.pilot) return;
+  cloud.pilot = false; cloud.dirty = false; clearTimeout(timer);
+  toast('Le marché est maintenant piloté depuis l\'autre ordinateur.', '');
+}
+function onCloudEvent(type, e) {
+  cloud.lastMsg = Date.now();
+  const msg = JSON.parse(e.data); if (!msg) return;
+  const full = type === 'put' && msg.path === '/', touched = new Set();
+  if (type === 'put') {
+    if (full) { cloud.db = msg.data || {}; ['h', 'tx', 'mkt', 'live'].forEach(k => touched.add(k)); }
+    else { setPath(cloud.db, msg.path, msg.data); touched.add(msg.path.split('/')[1]); }
+  } else Object.entries(msg.data || {}).forEach(([k, v]) => { const p = msg.path.replace(/\/$/, '') + '/' + k; setPath(cloud.db, p, v); touched.add(p.split('/')[1]); });
+  const first = !cloud.ready;
+  if (cloud.pilot && touched.has('live')) {
+    const p = cloud.db.live?.pilot;
+    if (p === MY_ID) cloud.seenTake = true; else if (cloud.seenTake || full) losePilot();
+  }
+  let mk = false;
+  if (!cloud.pilot) {
+    if (touched.has('live') || touched.has('mkt')) mk = applyMkt();
+    if (touched.has('live')) { applyLive(); const l = cloud.db.live; if (!full) cloud.lastLiveAt = Date.now(); else if (l && Math.abs(Date.now() - l.ts) < 15000) cloud.lastLiveAt = l.ts; }
+  }
+  if (touched.has('h') || touched.has('tx')) rebuild();
+  cloud.ready = true;
+  if (first) { ui.lastBanner = state.banner?.id ?? null; cloudSave(); }
+  if (full && cloud.pilot) { cloud.dirty = true; sendMarket(); }
+  flushOutbox();
+  if (!cloud.pilot) showBannerIfNew();
+  refreshShared(first || mk); saveShared();
+}
+function refreshShared(big) {
+  renderHeader(); renderTicker();
+  if (ui.view === 'madrih') { const a = document.activeElement; if (big && !(a && $('#madrihGrid').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderMadrih(); else updDegelPrev(); }
+  else renderView();
+  updateOrder(); renderCloud();
+}
+/* ---- connexion ---- */
+function openStream() {
+  cloud.es?.close(); cloud.lastMsg = Date.now();
+  const es = cloud.es = new EventSource(cloudURL('sync'));
+  const on = (t, f) => es.addEventListener(t, e => { if (es === cloud.es) f(e); });
+  on('put', e => onCloudEvent('put', e)); on('patch', e => onCloudEvent('patch', e));
+  on('keep-alive', () => { cloud.lastMsg = Date.now(); });
+  on('cancel', () => { cloud.error = 'Accès refusé par la base'; renderCloud(); });
+  on('error', () => renderCloud());
+}
+const connected = () => cloud.ready && cloud.es?.readyState === 1 && Date.now() - cloud.lastMsg < 75000;
+async function connectCloud(code, given) {
+  cloud.code = code;
+  try { const l = JSON.parse(localStorage.getItem(sharedKey()) || 'null'); if (l && !given) { state = migrate(l.state); renderAll(); } } catch (e) {}
+  loadOutboxes();
+  renderCloud();
+  if (!given) for (;;) {
+    try {
+      const r = await cloudReq('GET', 'snap'); if (!r.ok) throw new Error('snap ' + r.status);
+      const j = await r.json();
+      if (!j) { cloud.error = 'introuvable'; renderCloud(); return; }
+      const q = await cloudReq('GET', 'tail'); if (!q.ok) throw new Error('tail ' + q.status);
+      const s = migrate(JSON.parse(j)), tail = await q.json(), sel = state.selected;
+      Object.entries(tail || {}).map(([k, v]) => [Number(k.slice(1)), v]).filter(([t]) => t > s.market.tick).sort((a, b) => a[0] - b[0])
+        .forEach(([t, v]) => { const ps = String(v.p).split('|').map(Number); DEFS.forEach((d, i) => { if (isFinite(ps[i])) s.stocks[d.id].hist.push([t, ps[i], v.ts]); }); });
+      state = s; if (DEF[sel]) state.selected = sel;
+      if (!VIEWER) { prefs.share = code; savePrefs(); }
+      break;
+    } catch (e) { cloud.error = 'Pas de connexion'; renderCloud(); await new Promise(z => setTimeout(z, 3000)); }
+  }
+  cloud.error = ''; cloud.mktSent = null; openStream();
+  setInterval(() => {
+    if (cloud.es.readyState === 2 || Date.now() - cloud.lastMsg > 75000) openStream();
+    flushOutbox(); if (cloud.dirty) sendMarket(); renderHeader(); renderCloud();
+  }, 4000);
+}
+/* ---- qui fait bouger le marché ---- */
+const pilotAlive = () => Date.now() - cloud.lastLiveAt < 3 * (SPEEDS[state.settings.speed] || 3000) + 8000;
+const marketOn = () => state.market.running && (!cloud.code || cloud.pilot || pilotAlive());
+async function needPilot() {
+  if (!cloud.code || cloud.pilot) return true;
+  if (marketOn() && !await dialog({ title: 'Piloter le marché depuis ici ?', body: '<p>Le marché est piloté par un autre ordinateur en ce moment. Si tu continues, c\'est cet ordinateur-ci qui fera bouger les prix. Rien n\'est perdu, et l\'autre peut toujours acheter et vendre.</p>', ok: 'Piloter depuis ici' })) { renderHeader(); return false; }
+  const run = marketOn();
+  try {
+    const r = await cloudReq('PUT', 'sync/live', Object.assign(liveBody(), { take: true })); if (!r.ok) throw new Error(r.status);
+  } catch (e) { toast('Pas de connexion : impossible de piloter le marché pour l\'instant.', 'err'); renderHeader(); return false; }
+  cloud.pilot = true; cloud.seenTake = false; state.market.running = run; save(); schedule();
+  return true;
+}
+/* ---- démarrer / quitter ---- */
+async function startSharing() {
+  if (guard() || cloud.code) return;
+  if (!FIREBASE_URL) { toast('Le partage n\'est pas encore configuré.', 'err'); return; }
+  const by = foldTx(state.tx.map((t, i) => Object.assign({}, t, { id: String(i).padStart(6, '0') })));
+  const bad = state.hanihim.filter(h => { const f = by[h.id] || { invested: 0, received: 0, hold: {} }; return Math.abs(f.invested - h.invested) > 0.011 || Math.abs(f.received - h.received) > 0.011 || [...new Set([...Object.keys(f.hold), ...Object.keys(h.hold)])].some(k => Math.abs((f.hold[k] || 0) - (h.hold[k] || 0)) > 1e-6); });
+  if (bad.length) { await dialog({ title: 'Partage arrêté par sécurité', body: `<p>Les comptes de ${bad.map(h => esc(h.name)).join(', ')} ne correspondent pas à l'historique. Rien n'a été changé. Exporte une sauvegarde et envoie-la à Claude.</p>`, ok: 'OK', cancel: '' }); return; }
+  const ok = await dialog({ title: 'Partager cette bourse ?', body: `<p>Tes ${state.hanihim.length} Hanihim et ${state.tx.length} transactions seront copiés en ligne. Ceux qui ont le lien verront la même chose que toi, prénoms compris, et pourront acheter et vendre.</p><p>La sauvegarde de cet ordinateur reste intacte.</p>`, ok: 'Partager' });
+  if (!ok) return;
+  const wasOn = state.market.running; state.market.running = false; schedule(); save();
+  const btn = $('#shGo'); if (btn) { btn.disabled = true; btn.textContent = 'Envoi en cours…'; }
+  cloud.code = newCode();
+  const fail = why => { cloud.code = null; state.market.running = wasOn; save(); schedule(); renderAll(); dialog({ title: 'Le partage n\'a pas marché', body: `<p>${esc(why)}</p><p>Rien n'a changé sur cet ordinateur.</p>`, ok: 'OK', cancel: '' }); };
+  const body = { snap: snapBody(), 'sync/live': liveBody(), 'sync/mkt': { pilot: MY_ID, j: mktJSON() } };
+  state.hanihim.forEach((h, i) => body['sync/h/' + h.id] = hBody(h, i));
+  // l'ordre d'origine est gardé même si deux transactions ont la même heure
+  let last = 0; state.tx.forEach(t => { const b = txBody(t); b.ts = last = Math.max(b.ts, last + 1); body['sync/tx/t' + t.id] = b; });
+  try {
+    const r = await cloudReq('PATCH', '', body);
+    if (!r.ok) return fail(r.status === 401 || r.status === 403 ? 'La base de données refuse l\'accès : les règles ne sont pas encore bonnes.' : 'La base de données a répondu : erreur ' + r.status);
+    // on relit tout et on compare avant de basculer
+    const g = await cloudReq('GET', 'sync'), v = g.ok ? await g.json() : null;
+    const f = foldTx(Object.entries(v?.tx || {}).map(([id, t]) => Object.assign({ id }, t)));
+    const same = v && Object.keys(v.h || {}).length === state.hanihim.length && Object.keys(v.tx || {}).length === state.tx.length &&
+      state.hanihim.every(h => { const x = f[h.id] || { invested: 0, received: 0, hold: {} }; return Math.abs(x.invested - h.invested) < 0.011 && Math.abs(x.received - h.received) < 0.011 && Object.keys(h.hold).every(k => Math.abs((x.hold[k] || 0) - h.hold[k]) < 1e-6); });
+    if (!same) return fail('La copie en ligne n\'est pas identique à la tienne.');
+    cloud.db = v;
+  } catch (e) { return fail('Pas de connexion à la base de données.'); }
+  const n = state.hanihim.length, nt = state.tx.length, inv = state.hanihim.reduce((a, h) => a + h.invested, 0);
+  rebuild(); cloud.ready = true; cloud.pilot = true; cloud.seenTake = true; cloud.snapAt = Date.now(); state.market.running = wasOn;
+  prefs.share = cloud.code; savePrefs(); history.replaceState(null, '', '#partage=' + cloud.code);
+  connectCloud(cloud.code, true); save(); schedule(); renderAll();
+  dialog({ title: 'La bourse est partagée', body: `<p>Vérifié : ${n} Hanihim, ${nt} transactions, ${money(inv)} reçus. La copie en ligne est identique.</p><p>Envoie ce lien, seulement aux personnes de confiance :</p><p><input class="input" style="width:100%" readonly value="${esc(shareLink())}" onclick="this.select()"></p>`, ok: 'Copier le lien', cancel: 'Fermer' }).then(y => { if (y) copyLink(); });
+}
+async function copyLink() { try { await navigator.clipboard.writeText(shareLink()); toast('Lien copié.', 'ok'); } catch (e) { toast('Sélectionne le lien et copie-le avec Cmd + C.', 'err'); } }
+async function leaveSharing() {
+  if (cloud.outbox.length) { toast('Attends que tout soit envoyé avant de quitter.', 'err'); return; }
+  if (!await dialog({ title: 'Quitter la bourse partagée ?', body: '<p>Cet ordinateur reviendra à sa propre sauvegarde, <b>d\'avant le partage</b>. La bourse partagée reste en ligne : note le lien pour pouvoir y revenir.</p>', ok: 'Quitter', danger: true })) return;
+  delete prefs.share; savePrefs(); history.replaceState(null, '', location.pathname + location.search); location.reload();
+}
+/* ---- affichage ---- */
+function renderCloud() {
+  const c = $('#cloudChip'), bar = $('#cloudBar'); if (!c) return;
+  c.hidden = !cloud.code; if (!cloud.code) { bar.hidden = true; return; }
+  const n = cloud.outbox.length, ok = connected() && !cloud.error;
+  c.className = 'badge' + (ok ? '' : ' cloud-off');
+  c.textContent = ok ? (n ? `☁ Envoi (${n})` : '☁ Partagé') : `☁ Hors ligne${n ? ` (${n} en attente)` : ''}`;
+  let msg = '';
+  if (cloud.error === 'introuvable') msg = 'Cette bourse partagée n\'existe pas. Vérifie que le lien est complet.';
+  else if (!cloud.ready) msg = cloud.error ? 'Pas de connexion à la bourse partagée. Nouvel essai en cours…' : 'Ouverture de la bourse partagée…';
+  else if (!ok) msg = 'Connexion perdue. Tes achats et ventes sont gardés sur cet ordinateur et partiront dès que la connexion revient.';
+  bar.hidden = !msg; bar.textContent = msg;
+}
+function shareCard() {
+  if (cloud.code) return `<div class="card"><h2>Partage en direct</h2>
+    <p class="hint" style="margin:0">Cette bourse est partagée. ${cloud.pilot ? 'Cet ordinateur fait bouger les prix : garde cette page ouverte.' : 'Un autre ordinateur fait bouger les prix. Tu peux acheter et vendre ici.'}</p>
+    <input class="input" readonly value="${esc(shareLink())}" onclick="this.select()" aria-label="Lien de partage">
+    <div class="row"><button class="btn primary" id="shCopy">Copier le lien</button><button class="btn" id="shLeave">Quitter le partage</button></div>
+    <p class="hint" style="margin:0">Toute personne qui a ce lien voit les prénoms et peut acheter et vendre.</p></div>`;
+  return `<div class="card"><h2>Partage en direct</h2>
+    <p class="hint" style="margin:0">Ouvre la même bourse sur plusieurs ordinateurs, avec les mêmes informations en direct.</p>
+    <button class="btn primary" id="shGo" ${FIREBASE_URL ? '' : 'disabled'}>Partager cette bourse</button>${FIREBASE_URL ? '' : '<p class="hint" style="margin:0">Pas encore configuré.</p>'}</div>`;
+}
 
 /* ================== CALCULS ================== */
 const S = id => state.stocks[id];
@@ -681,7 +1001,7 @@ function recordWealth(only) {
 let timer = null;
 function schedule() {
   clearTimeout(timer); timer = null;
-  if (readOnly() || !state.market.running) return;
+  if (readOnly() || !state.market.running || (cloud.code && !cloud.pilot)) return;
   const ms = state.market.crash.left > 0 ? 550 : (SPEEDS[state.settings.speed] || 3000);
   timer = setTimeout(() => { tick(); schedule(); }, ms);
 }
@@ -711,8 +1031,8 @@ function tick() {
   saveSoon();
   renderTick();
 }
-function setRunning(on) {
-  if (guard()) return;
+async function setRunning(on) {
+  if (guard() || !await needPilot()) return;
   state.market.running = on;
   save(); schedule(); renderHeader();
   if (ui.view === 'madrih') renderMadrih();
@@ -732,6 +1052,7 @@ function doFlash(text, target, p) {
   state.banner = { id: state.seq++, kind: 'flash', text, target, pct: p, ts: Date.now() };
   showBannerIfNew();
 }
+async function manualFlash() { if (!guard() && await needPilot()) randomFlash(); }
 function randomFlash() {
   const R = regime(), up = Math.random() < R.up, degelOpen = !state.market.degel.resolved;
   const roll = Math.random();
@@ -747,7 +1068,7 @@ function randomFlash() {
 
 /* ================== ACTIONS DU MADRIH ================== */
 async function startDay(n) {
-  if (guard()) return;
+  if (guard() || !await needPilot()) return;
   const txt = { 1: "Le marché sera en forme : presque tout monte pendant la journée.", 2: "Le marché sera nerveux : la tendance est à la baisse.", 3: "Le marché sera tendu. Vous déclencherez le crash quand vous voulez." }[n];
   const ok = await dialog({ title: `Commencer le Jour ${n} ?`, body: `<p>${txt}</p><p>Les prix repartent des prix actuels, et les variations en % sont recalculées à partir de maintenant.</p>`, ok: `Commencer le Jour ${n}` });
   if (!ok) return;
@@ -761,7 +1082,7 @@ async function startDay(n) {
   recordWealth(); save(); showBannerIfNew(); renderAll();
 }
 async function triggerCrash() {
-  if (guard()) return;
+  if (guard() || !await needPilot()) return;
   const m = state.market;
   if (m.day !== 3 || m.crash.started) return;
   const ok = await dialog({ title: 'Déclencher le crash ?', body: '<p>Toutes les actions vont s\'effondrer en quelques secondes. Impossible de revenir en arrière.</p>', ok: '💥 Déclencher le crash', danger: true });
@@ -780,7 +1101,7 @@ async function triggerCrash() {
   save(); showBannerIfNew(); schedule(); renderAll();
 }
 async function resolveDegel(kv, payout) {
-  if (guard()) return;
+  if (guard() || !await needPilot()) return;
   const m = state.market;
   if (m.degel.resolved) return;
   const wid = 'DM_' + kv.toUpperCase();
@@ -803,9 +1124,10 @@ async function resolveDegel(kv, payout) {
 }
 
 /* ================== HANIHIM & TRANSACTIONS ================== */
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 function hasTx(hid) { return state.tx.some(t => t.hid === hid); }
 function createHanih(name, quiet) {
-  const h = { id: 'h' + (state.seq++), name: name.trim(), invested: 0, received: 0, hold: {}, cost: {}, created: state.market.tick, wh: [[state.market.tick, 0]] };
+  const h = { id: 'h' + uid(), ord: Date.now() + state.hanihim.length / 1000, name: name.trim(), invested: 0, received: 0, hold: {}, cost: {}, created: state.market.tick, wh: [[state.market.tick, 0]] };
   state.hanihim.push(h);
   if (!quiet) save();
   return h;
@@ -851,6 +1173,7 @@ function canBuy(sid) {
 }
 function trade(hid, sid, amount, side) {
   if (readOnly()) return { ok: false, msg: 'Fenêtre en lecture seule.' };
+  if (cloud.code && !cloud.ready) return { ok: false, msg: 'Attends que la bourse partagée soit ouverte.' };
   const h = state.hanihim.find(x => x.id === hid);
   if (!h) return { ok: false, msg: 'Choisissez un Hanih.' };
   if (!DEF[sid]) return { ok: false, msg: 'Choisissez une action.' };
@@ -874,7 +1197,10 @@ function trade(hid, sid, amount, side) {
     h.received = round2((h.received || 0) + total);
     msg = `${h.name} a vendu son ${nm} : rends-lui ${money(total)} (${pnl >= 0 ? 'gain' : 'perte'} de ${money(Math.abs(pnl))}).`;
   }
-  state.tx.push({ id: state.seq++, ts: Date.now(), day: state.market.day, tick: state.market.tick, hid, name: h.name, side, sid, sname: nm, qty, price, total, pnl });
+  // une même position ne peut être vendue qu'une fois : les deux ordinateurs donnent le même numéro à la vente
+  const mine = state.tx.filter(t => t.hid === hid), lastTs = mine.reduce((a, t) => Math.max(a, t.ts), 0);
+  const id = side === 'sell' ? `s_${hid}_${sid}_${mine.filter(t => t.sid === sid && t.side === 'sell').length}` : 'b_' + uid();
+  state.tx.push({ id, ts: Math.max(Date.now(), lastTs + 1), day: state.market.day, tick: state.market.tick, hid, name: h.name, side, sid, sname: nm, qty, price, total, pnl });
   recordWealth(hid);
   save(); renderAll();
   return { ok: true, msg, total };
@@ -886,10 +1212,10 @@ function renderHeader() {
   const b = $('#dayBadge');
   b.textContent = `Jour ${m.day} · ${R.label}`;
   b.className = 'badge' + (m.day === 3 && m.crash.started ? ' day3' : '');
-  const on = m.running && !readOnly() || (readOnly() && m.running);
+  const on = marketOn();
   $('#liveChip').className = 'live' + (on ? ' on' : '');
   $('#liveTxt').textContent = on ? 'En direct' : 'En pause';
-  $('#btnPause').textContent = m.running ? '⏸ Pause' : '▶ Reprendre';
+  $('#btnPause').textContent = on ? '⏸ Pause' : '▶ Reprendre';
   $('#speedSel').value = state.settings.speed;
   document.querySelectorAll('#tabs button').forEach(bt => bt.classList.toggle('active', bt.dataset.view === ui.view));
 }
@@ -1169,7 +1495,7 @@ function renderMadrih() {
        <label class="field"><span>Nouvelle valeur de son action (le bonus)</span><input class="input" id="dgP" type="number" min="1" step="1"></label>
        <p class="hint" id="dgPrev"></p>
        <button class="btn primary" id="dgGo">🏆 Annoncer le gagnant</button>`;
-  $('#madrihGrid').innerHTML = `
+  $('#madrihGrid').innerHTML = shareCard() + `
   <div class="card">
     <h2>Journée de bourse</h2>
     <div class="days">${[1, 2, 3].map(n => `<button class="daycard${m.day === n ? ' cur' : ''}" data-day="${n}">${m.day === n ? '<span class="now">En cours</span>' : ''}<b>Jour ${n}</b><small>${dayDesc[n]}</small></button>`).join('')}</div>
@@ -1179,7 +1505,7 @@ function renderMadrih() {
   </div>
   <div class="card">
     <h2>Marché</h2>
-    <div class="row"><button class="btn ${m.running ? '' : 'primary'}" id="mPause">${m.running ? '⏸ Mettre en pause' : '▶ Lancer le marché'}</button>
+    <div class="row"><button class="btn ${marketOn() ? '' : 'primary'}" id="mPause">${marketOn() ? '⏸ Mettre en pause' : '▶ Lancer le marché'}</button>
       <label class="row"><span>Vitesse</span><select class="input" id="mSpeed">${Object.keys(SPEEDS).map(k => `<option value="${k}">${{ lent: 'Lent (6 s)', normal: 'Normal (3 s)', rapide: 'Rapide (1,5 s)', turbo: 'Turbo (0,75 s)' }[k]}</option>`).join('')}</select></label></div>
     <label class="field"><span>Flashs info automatiques</span><select class="input" id="mFreq"><option value="off">Désactivés</option><option value="rare">Rares (environ toutes les 3 min)</option><option value="normal">Normaux (environ toutes les 1 min 30)</option><option value="frequent">Fréquents (environ toutes les 40 s)</option></select></label>
     <button class="btn" id="mFlash">⚡ Lancer un flash info au hasard</button>
@@ -1446,6 +1772,7 @@ function exportReport() {
 function exportBackup() { download(`bourse-sauvegarde-${today()}.json`, JSON.stringify(state), 'application/json'); }
 async function importBackup(file) {
   if (guard()) return;
+  if (cloud.code) { dialog({ title: 'Impossible pendant le partage', body: '<p>Pour protéger les données de tout le monde, quitte d\'abord le partage (Madrih → Partage en direct).</p>', ok: 'OK', cancel: '' }); return; }
   let data;
   try { data = JSON.parse(await file.text()); } catch (e) { toast("Ce fichier n'est pas une sauvegarde valide.", 'err'); return; }
   if (!data || !data.stocks || !data.market || !Array.isArray(data.hanihim)) { toast("Ce fichier n'est pas une sauvegarde de la Bourse de la Hanoar.", 'err'); return; }
@@ -1456,6 +1783,7 @@ async function importBackup(file) {
 }
 async function resetAll() {
   if (guard()) return;
+  if (cloud.code) { dialog({ title: 'Impossible pendant le partage', body: '<p>Pour protéger les données de tout le monde, quitte d\'abord le partage (Madrih → Partage en direct).</p>', ok: 'OK', cancel: '' }); return; }
   const ok = await dialog({ title: 'Tout remettre à zéro ?', body: '<p>Tous les Hanihim, leur argent, leurs actions, les prix et l\'historique seront effacés. Impossible de revenir en arrière.</p><p>Pensez à exporter les résultats avant.</p>', ok: 'Oui, tout effacer', danger: true });
   if (!ok) return;
   const keep = { currency: state.settings.currency, speed: state.settings.speed, flashFreq: state.settings.flashFreq };
@@ -1466,12 +1794,12 @@ async function resetAll() {
 /* ================== ÉVÉNEMENTS ================== */
 function bind() {
   $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) switchView(b.dataset.view); });
-  $('#btnPause').onclick = () => setRunning(!state.market.running);
-  $('#speedSel').onchange = e => { if (guard()) return; state.settings.speed = e.target.value; save(); schedule(); };
-  $('#btnFlash').onclick = () => { if (!guard()) randomFlash(); };
+  $('#btnPause').onclick = () => setRunning(!marketOn());
+  $('#speedSel').onchange = async e => { const v = e.target.value; if (guard() || !await needPilot()) { renderHeader(); return; } state.settings.speed = v; save(); schedule(); renderHeader(); };
+  $('#btnFlash').onclick = manualFlash;
   $('#btnBuy').onclick = () => openOrder({ side: 'buy' });
   $('#btnSell').onclick = () => openOrder({ side: 'sell' });
-  $('#btnScreen').onclick = () => { const w = window.open(location.href.split('#')[0] + '#ecran', 'hh-ecran', 'width=1280,height=800'); if (!w) toast('Le navigateur a bloqué la fenêtre. Autorisez les fenêtres pop-up.', 'err'); };
+  $('#btnScreen').onclick = () => { const w = window.open(location.href.split('#')[0] + '#ecran' + (cloud.code ? '&partage=' + cloud.code : ''), 'hh-ecran', 'width=1280,height=800'); if (!w) toast('Le navigateur a bloqué la fenêtre. Autorisez les fenêtres pop-up.', 'err'); };
   $('#btnFull').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
   $('#btnTheme').onclick = () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = prefs.theme; savePrefs(); renderView(); };
   $('#btnTake').onclick = takeControl;
@@ -1482,7 +1810,7 @@ function bind() {
   $('#stockList').addEventListener('click', e => {
     const r = e.target.closest('[data-sid]'); if (!r) return;
     if (VIEWER) ui.viewerSel = r.dataset.sid;
-    else { state.selected = r.dataset.sid; saveSoon(); }
+    else { state.selected = r.dataset.sid; if (cloud.code) try { localStorage.setItem(KEY + '-choix', state.selected); } catch (e) {} saveSoon(); }
     ui.bigHover = null; renderMarket();
   });
   $('#rangeSeg').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; ui.range = b.dataset.r; prefs.range = ui.range; savePrefs(); renderMarket(); });
@@ -1513,20 +1841,24 @@ function bind() {
   $('#fSide').onchange = e => { ui.filt.side = e.target.value; renderHistory(); };
 
   // Madrih
-  $('#madrihGrid').addEventListener('click', e => {
+  $('#madrihGrid').addEventListener('click', async e => {
     const t = e.target;
     const day = t.closest('[data-day]'); if (day) return startDay(Number(day.dataset.day));
     const id = t.closest('button')?.id;
     if (id === 'crashBtn') triggerCrash();
-    else if (id === 'mPause') setRunning(!state.market.running);
-    else if (id === 'mFlash') { if (!guard()) randomFlash(); }
+    else if (id === 'mPause') setRunning(!marketOn());
+    else if (id === 'mFlash') manualFlash();
+    else if (id === 'shGo') startSharing();
+    else if (id === 'shCopy') copyLink();
+    else if (id === 'shLeave') leaveSharing();
     else if (id === 'cGo') {
       if (guard()) return;
       const text = $('#cText').value.trim(), p = Number($('#cPct').value) / 100, tg = $('#cTarget').value;
       if (!text) { toast('Écrivez le texte du flash.', 'err'); return; }
       if (!isFinite(p) || p <= -1) { toast("L'effet doit être plus grand que -100 %.", 'err'); return; }
       if (tg !== 'ALL' && DEF[tg].group === 'degel' && state.market.degel.resolved) { toast('Le Degel Maha est terminé : cette action ne bouge plus.', 'err'); return; }
-      doFlash(text, tg, p); $('#cText').value = ''; save(); renderTick(); toast('Flash diffusé.', 'ok');
+      if (!await needPilot()) return;
+      doFlash(text, tg, p); if ($('#cText')) $('#cText').value = ''; save(); renderTick(); toast('Flash diffusé.', 'ok');
     }
     else if (id === 'dgGo') { const v = Number($('#dgP').value); if (!(v > 0)) { toast('Indiquez une valeur plus grande que 0.', 'err'); return; } resolveDegel($('#dgK').value, v); }
     else if (id === 'exRank') exportRanking();
@@ -1537,12 +1869,13 @@ function bind() {
     else if (id === 'bkIn') $('#importFile').click();
     else if (id === 'resetBtn') resetAll();
   });
-  $('#madrihGrid').addEventListener('change', e => {
-    const id = e.target.id;
-    if (guard()) return;
-    if (id === 'mSpeed') { state.settings.speed = e.target.value; save(); schedule(); renderHeader(); }
-    else if (id === 'mFreq') { state.settings.flashFreq = e.target.value; save(); }
-    else if (id === 'sCur') { state.settings.currency = e.target.value.trim(); save(); renderHeader(); renderTicker(); }
+  $('#madrihGrid').addEventListener('change', async e => {
+    const id = e.target.id, v = e.target.value;
+    if (!['mSpeed', 'mFreq', 'sCur'].includes(id)) return;
+    if (guard() || !await needPilot()) { renderMadrih(); return; }
+    if (id === 'mSpeed') { state.settings.speed = v; save(); schedule(); renderHeader(); }
+    else if (id === 'mFreq') { state.settings.flashFreq = v; save(); }
+    else if (id === 'sCur') { state.settings.currency = v.trim(); save(); renderHeader(); renderTicker(); }
   });
   $('#importFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
 
@@ -1553,13 +1886,14 @@ function bind() {
     const tag = (e.target.tagName || '').toLowerCase();
     if (['input', 'textarea', 'select', 'button'].includes(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
     if ($('#orderModal') || readOnly()) return;
-    if (e.key === ' ') { e.preventDefault(); setRunning(!state.market.running); }
+    if (e.key === ' ') { e.preventDefault(); setRunning(!marketOn()); }
     else if (/^[aAoO]$/.test(e.key)) { e.preventDefault(); openOrder({ side: 'buy' }); }
     else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); openOrder({ side: 'sell' }); }
-    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); randomFlash(); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); manualFlash(); }
   });
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderView, 120); });
-  window.addEventListener('beforeunload', () => { if (saveTimer) save(); });
+  window.addEventListener('beforeunload', e => { if (saveTimer) save(); if (cloud.outbox.length) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('hashchange', () => location.reload());
 }
 
 /* ================== SYNCHRO ENTRE FENÊTRES ================== */
@@ -1580,6 +1914,10 @@ function takeControl() {
   toast('Cette fenêtre pilote maintenant la bourse.', 'ok');
 }
 function pollStorage() {
+  if (cloud.code) {   // partage : seul l'écran suit l'action choisie sur le même ordinateur
+    if (VIEWER && cloud.ready) try { const c = localStorage.getItem(KEY + '-choix'); if (DEF[c] && c !== state.selected) { state.selected = c; renderView(); } } catch (e) {}
+    return;
+  }
   let st; try { st = localStorage.getItem(STAMP); } catch (e) { return; }
   if (!st || st === lastStamp) return;
   lastStamp = st;
@@ -1592,18 +1930,22 @@ function pollStorage() {
 /* ================== DÉMARRAGE ================== */
 document.documentElement.dataset.theme = prefs.theme;
 if (VIEWER) { document.body.classList.add('viewer'); document.title = 'Écran — Bourse de la Hanoar'; }
-state = loadFromStorage();
+const SHARE_CODE = FIREBASE_URL ? (HASH_CODE || (VIEWER ? null : prefs.share) || null) : null;
+state = SHARE_CODE ? freshState() : loadFromStorage();
 ui.lastBanner = state.banner?.id ?? null;
 ui.lastMainSel = state.selected;
 try { lastStamp = localStorage.getItem(STAMP); } catch (e) {}
-if (!VIEWER) {
+if (!VIEWER && !SHARE_CODE) {
   state.market.running = false;      // après un rechargement, le marché attend que le Madrih le relance
   if (state.market.crash.left > 0) state.market.crash.left = 0;
   save();
 }
+if (SHARE_CODE && !VIEWER && !HASH_CODE) history.replaceState(null, '', '#partage=' + SHARE_CODE);
+if (/partage=/.test(location.hash) && !HASH_CODE) setTimeout(() => dialog({ title: 'Lien incomplet', body: '<p>Le lien de la bourse partagée est coupé. Demande qu\'on te le renvoie en entier.</p>', ok: 'OK', cancel: '' }), 0);
+navigator.storage?.persist?.().catch(() => {});
 bind();
 renderAll();
-schedule();
+if (SHARE_CODE) connectCloud(SHARE_CODE); else schedule();
 setInterval(pollStorage, 800);
 window.addEventListener('storage', e => { if (e.key === STAMP) pollStorage(); });
 if (!storageOK) toast("Attention : ce navigateur ne permet pas la sauvegarde automatique. Exportez une sauvegarde régulièrement.", 'err');
